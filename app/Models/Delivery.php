@@ -8,6 +8,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Delivery extends Model
 {
+    public const STATUS_PENDING   = 'pending';
+    public const STATUS_DELIVERED = 'delivered';
+    public const STATUS_CANCELLED = 'cancelled';
+
     /** Keep in sync with resources/js/Components/Pipeline/returnReasons.js */
     public const RETURN_REASONS = [
         'damaged'   => 'Damaged',
@@ -22,25 +26,38 @@ class Delivery extends Model
         'delivered_by',
         'delivered_at',
         'note',
-        'dr_number',      // DR
-        'dr_file_path',   // DR
-        'dr_file_name',   // DR
+        'dr_number',
+        'dr_series',
+        'dr_file_path',
+        'dr_file_name',
         'is_return',
+        'status',
+        'confirmed_at',
+        'confirmed_by',
+        'cancelled_at',
         'request_token',
     ];
 
     protected $casts = [
         'delivered_at' => 'datetime',
+        'confirmed_at' => 'datetime',
+        'cancelled_at' => 'datetime',
         'is_return'    => 'boolean',
+        'dr_series'    => 'integer',
     ];
 
-    // DR: never send the storage path to the browser, send a URL instead.
+    // Never send the storage path to the browser, send URLs instead.
     protected $hidden  = ['dr_file_path'];
-    protected $appends = ['dr_file_url'];
+    protected $appends = ['dr_file_url', 'dr_print_url'];
 
     public function getDrFileUrlAttribute(): ?string
     {
         return $this->dr_file_path ? route('deliveries.dr-file', $this->id) : null;
+    }
+
+    public function getDrPrintUrlAttribute(): ?string
+    {
+        return $this->dr_series ? route('deliveries.print', $this->id) : null;
     }
 
     public function transaction(): BelongsTo

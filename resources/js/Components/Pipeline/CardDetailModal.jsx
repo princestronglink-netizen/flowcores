@@ -110,7 +110,7 @@ function ClientPoStrip({ cpo }) {
 
     return (
         <div className="space-y-2 rounded-xl bg-white px-4 py-3 ring-1 ring-[#dbe4ef]">
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                 <div className="min-w-0 text-sm text-[#12306b]">
                     <p className="truncate">
                         Client PO <b>{cpo.cpo_number}</b>
@@ -128,7 +128,7 @@ function ClientPoStrip({ cpo }) {
                 </div>
 
                 {cpo.status === 'draft' && canConfirm && (
-                    <Button type="button" variant="brand" onClick={() => setConfirming(true)} className="shrink-0">
+                    <Button type="button" variant="brand" onClick={() => setConfirming(true)} className="h-11 w-full shrink-0 sm:h-auto sm:w-auto">
                         <Check className="size-3.5" /> Confirm
                     </Button>
                 )}
@@ -148,7 +148,7 @@ function PricingSummary({ item }) {
     if (markup <= 0 && vat <= 0) return null;
 
     return (
-        <dl className="w-full rounded-xl bg-[#eef3fa] px-6 py-4 text-base">
+        <dl className="w-full rounded-xl bg-[#eef3fa] px-4 py-4 text-base sm:px-6">
             <div className="space-y-1.5">
                 <div className="flex justify-between text-slate-600">
                     <dt>Subtotal</dt>
@@ -231,6 +231,7 @@ function CrossCheckTable({ item, cpos, canViewAmounts, checking = true, isFirstS
                 )}
             </div>
 
+            {/* The table scrolls sideways inside its own box on narrow screens */}
             <div className="overflow-x-auto rounded-xl border border-[#dbe4ef] bg-white">
                 <table className="w-full text-sm">
                     <thead>
@@ -357,9 +358,11 @@ function CrossCheckTable({ item, cpos, canViewAmounts, checking = true, isFirstS
     );
 }
 
-/** Delivery receipts only (DR number + file). Quantities are already in the table above. */
+/** Delivery receipts only (DR number, print link, signed file). Cancelled DRs are hidden. Quantities are already in the table above. */
 function DeliveryReceipts({ item }) {
-    const withDr = (item.deliveries ?? []).filter((d) => !d.is_return && (d.dr_number || d.dr_file_url));
+    const withDr = (item.deliveries ?? []).filter(
+        (d) => !d.is_return && d.status !== 'cancelled' && (d.dr_number || d.dr_file_url),
+    );
     if (withDr.length === 0) return null;
 
     return (
@@ -367,7 +370,7 @@ function DeliveryReceipts({ item }) {
             <p className="text-xs font-semibold uppercase tracking-wider text-[#6b84a8]">Delivery receipts</p>
             <ul className="mt-1 divide-y divide-white/70">
                 {withDr.map((d) => (
-                    <li key={d.id} className="flex flex-wrap items-center justify-between gap-x-3 py-1 text-xs">
+                    <li key={d.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1.5 text-xs">
                         <span className="inline-flex items-center gap-1.5">
                             <FileText className="size-3.5 text-[#6b84a8]" />
                             {d.dr_number ? (
@@ -378,19 +381,36 @@ function DeliveryReceipts({ item }) {
                                 'Delivery receipt'
                             )}
                         </span>
-                        {d.dr_file_url ? (
-                            <a
-                                href={d.dr_file_url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex max-w-[14rem] items-center gap-1 font-medium text-[#6b84a8] hover:underline"
-                            >
-                                <Paperclip className="size-3 shrink-0" />
-                                <span className="truncate">{d.dr_file_name ?? 'View DR'}</span>
-                            </a>
-                        ) : (
-                            <span className="text-slate-500">no file</span>
-                        )}
+                        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            {d.status === 'pending' && (
+                                <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-700">
+                                    Waiting for signed copy
+                                </span>
+                            )}
+                            {d.dr_print_url && (
+                                <a
+                                    href={d.dr_print_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="py-1 font-medium text-[#1b4a7d] hover:underline"
+                                >
+                                    Print DR
+                                </a>
+                            )}
+                            {d.dr_file_url ? (
+                                <a
+                                    href={d.dr_file_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex max-w-[14rem] items-center gap-1 py-1 font-medium text-[#6b84a8] hover:underline"
+                                >
+                                    <Paperclip className="size-3 shrink-0" />
+                                    <span className="truncate">{d.dr_file_name ?? 'View DR'}</span>
+                                </a>
+                            ) : (
+                                d.status !== 'pending' && <span className="text-slate-500">no file</span>
+                            )}
+                        </span>
                     </li>
                 ))}
             </ul>
@@ -420,9 +440,9 @@ function TransactionBody({ item, stage, stageName, canViewAmounts, checking, isF
     const hasPricing = canViewAmounts && (num(item.markup_percent) > 0 || num(item.vat_percent) > 0);
 
     return (
-        <div className="space-y-6">
+        <div className="space-y-5 sm:space-y-6">
             {/* ---------- Info grid ---------- */}
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3 lg:grid-cols-4">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-5 lg:grid-cols-4">
                 <Meta label="Client">{item.client?.client_name}</Meta>
                 <Meta label="Contact">{item.contact_person?.contact_person}</Meta>
                 <Meta label="Number">{item.contact_person?.contact_number}</Meta>
@@ -500,31 +520,31 @@ export default function CardDetailModal({
     return (
         <Modal show={Boolean(item)} onClose={onClose} maxWidth="4xl">
             {item && (
-                <div className="flex max-h-[94vh] flex-col bg-[#fbfcfe]">
+                <div className="flex max-h-[94dvh] flex-col bg-[#fbfcfe]">
                     <div className="flex-1 overflow-y-auto">
                         {/* ---------- Header ---------- */}
-                        <div className="flex items-start justify-between gap-4 px-8 pb-5 pt-7">
-                            <div className="flex min-w-0 items-center gap-5">
+                        <div className="flex flex-col gap-4 px-4 pb-4 pt-5 sm:flex-row sm:items-start sm:justify-between sm:px-8 sm:pb-5 sm:pt-7">
+                            <div className="flex min-w-0 items-center gap-3 sm:gap-5">
                                 <span className="relative shrink-0 text-[#1b4a7d]">
-                                    <Receipt className="size-14" strokeWidth={1.5} />
+                                    <Receipt className="size-10 sm:size-14" strokeWidth={1.5} />
                                     {canViewAmounts && (
-                                        <span className="absolute -bottom-1 -right-2 flex size-6 items-center justify-center rounded-full bg-[#4a6fa0] text-xs font-bold text-white">
+                                        <span className="absolute -bottom-1 -right-2 flex size-5 items-center justify-center rounded-full bg-[#4a6fa0] text-[10px] font-bold text-white sm:size-6 sm:text-xs">
                                             ₱
                                         </span>
                                     )}
                                 </span>
                                 <div className="min-w-0">
-                                    <h2 className="text-3xl font-extrabold uppercase tracking-wide text-[#12306b]">
+                                    <h2 className="text-xl font-extrabold uppercase tracking-wide text-[#12306b] sm:text-3xl">
                                         Transaction slip
                                     </h2>
-                                    <p className="truncate text-xl text-[#6b84a8]">{stageName ?? item.name}</p>
+                                    <p className="truncate text-base text-[#6b84a8] sm:text-xl">{stageName ?? item.name}</p>
                                 </div>
                             </div>
 
                             {item.quotation_number && (
-                                <div className="shrink-0 rounded-xl bg-[#eef3fa] px-6 py-3">
+                                <div className="w-full rounded-xl bg-[#eef3fa] px-4 py-3 sm:w-auto sm:shrink-0 sm:px-6">
                                     <p className="text-sm text-[#6b84a8]">Quotation No.</p>
-                                    <p className="text-xl font-medium tabular-nums text-[#12306b]">{item.quotation_number}</p>
+                                    <p className="text-lg font-medium tabular-nums text-[#12306b] sm:text-xl">{item.quotation_number}</p>
                                     <p className="mt-0.5 text-xs text-[#6b84a8]">
                                         {item.version_label}
                                         {item.quotation_frozen && ' · sent'}
@@ -547,10 +567,10 @@ export default function CardDetailModal({
                             )}
                         </div>
 
-                        <div className="mx-8 border-t border-[#c9d6e5]" />
+                        <div className="mx-4 border-t border-[#c9d6e5] sm:mx-8" />
 
                         {/* ---------- Body ---------- */}
-                        <div className="px-8 pb-8 pt-6">
+                        <div className="px-4 pb-6 pt-5 sm:px-8 sm:pb-8 sm:pt-6">
                             <TransactionBody
                                 item={item}
                                 stage={stage}
@@ -562,15 +582,18 @@ export default function CardDetailModal({
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-end gap-2 border-t bg-muted/30 px-4 py-2">
+                    <div className="flex items-center justify-end gap-2 border-t bg-muted/30 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-2">
                         {canEditTransaction && (
-                            <Link href={route('transactions.edit', { transaction: item.id, from: 'pipeline' })}>
-                                <Button variant="outline">
+                            <Link
+                                className="flex-1 sm:flex-none"
+                                href={route('transactions.edit', { transaction: item.id, from: 'pipeline' })}
+                            >
+                                <Button variant="outline" className="h-11 w-full sm:h-auto sm:w-auto">
                                     <Pencil className="size-3.5" /> Edit
                                 </Button>
                             </Link>
                         )}
-                        <Button type="button" variant="brand" onClick={onClose}>
+                        <Button type="button" variant="brand" onClick={onClose} className="h-11 flex-1 sm:h-auto sm:flex-none">
                             Close
                         </Button>
                     </div>

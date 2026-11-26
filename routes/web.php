@@ -15,6 +15,7 @@ use App\Http\Controllers\TransactionController;
 use App\Http\Controllers\TransactionQuotationController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\ActivityLogController;
+use App\Http\Controllers\DeliveryReceiptController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -130,6 +131,12 @@ Route::middleware(['auth'])->group(function () {
 
     // ---- Activity Logs ----
     Route::get('activity-logs', [ActivityLogController::class, 'index'])->name('activity-logs.index');
+
+    // ---- Delivery Receipts ----
+    Route::get('delivery-receipts', [DeliveryReceiptController::class, 'index'])->name('delivery-receipts.index');
+    Route::get('deliveries/{delivery}/print', [DeliveryReceiptController::class, 'print'])->name('deliveries.print');
+    Route::post('deliveries/{delivery}/confirm', [DeliveryController::class, 'confirm'])->name('deliveries.confirm');
+    Route::post('deliveries/{delivery}/cancel', [DeliveryController::class, 'cancel'])->name('deliveries.cancel');
 });
 
 // Login / logout routes. Uncomment if you use Breeze or Fortify and the file exists:

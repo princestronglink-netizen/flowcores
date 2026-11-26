@@ -34,16 +34,16 @@ class Transaction extends Model
         'client_contact_person_id',
         'pipeline_id',
         'pipeline_stage_id',
-        'stage_entered_at',     
+        'stage_entered_at',
         'status',
         'priority',
         'winning_message',
         'amount',
         'markup_percent',
         'vat_percent',
-        'remarks',              
-        'prepared_by',          
-        'prepared_by_position', 
+        'remarks',
+        'prepared_by',
+        'prepared_by_position',
     ];
 
     protected $casts = [
@@ -100,7 +100,7 @@ class Transaction extends Model
 
     /* ------------------------------- Stages -------------------------------- */
 
-        public function moveToStage(PipelineStage $stage, ?int $changedBy = null, ?string $note = null): array
+    public function moveToStage(PipelineStage $stage, ?int $changedBy = null, ?string $note = null): array
     {
         if ($stage->pipeline_id !== $this->pipeline_id) {
             throw new \InvalidArgumentException('That stage does not belong to this transaction\'s pipeline.');
@@ -200,6 +200,7 @@ class Transaction extends Model
      * Won: stock stays out (it left with the deliveries).
      * Lost: whatever is still delivered comes back. $restock decides whether it goes back
      *       on the shelf (true) or is written off (false, needs a reason).
+     *       Unsigned (pending) DRs are cancelled: no stock ever left for them.
      */
     public function markStatus(
         string $status,
@@ -252,10 +253,12 @@ class Transaction extends Model
         return $this->pipeline->stages()->where('deducts_stock', true)->exists();
     }
 
-    /** Net delivered quantity (deliveries minus returns). */
+    /** Net delivered quantity (signed DRs minus returns). Pending and cancelled DRs are ignored. */
     public function deliveredQuantity(): int
     {
-        return (int) DeliveryItem::whereIn('delivery_id', $this->deliveries()->select('id'))->sum('quantity');
+        return (int) DeliveryItem::whereIn('delivery_id', $this->deliveries()->select('id'))
+            ->confirmed()
+            ->sum('quantity');
     }
 
     public function hasDeliveredItems(): bool
@@ -278,9 +281,7 @@ class Transaction extends Model
 
     public function isFullyDelivered(): bool
     {
-        return $this->items()
-            ->withSum('deliveryItems as delivered_quantity', 'quantity')
-            ->get()
+        return $this->linesWithDelivered()
             ->every(fn ($line) => (int) $line->delivered_quantity >= $line->quantity);
     }
 
@@ -293,13 +294,66 @@ class Transaction extends Model
     /* ---------------------------- Delivery & stock ---------------------------- */
 
     /**
-     * Record one (possibly partial) delivery and deduct exactly those quantities.
-     * Every deduction is written to the stock ledger.
+     * Take the stock out for a DR whose signed copy has just been uploaded.
+     * Called by DeliveryReceiptService::confirm() inside its DB transaction.
+     * Every deduction is written to the stock ledger and points at the DR.
      *
-     * $token is a one-time id sent by the browser. If the same token arrives twice
-     * (double click, network retry) the first delivery is returned and nothing changes.
-     *
-     * $dr is the optional delivery receipt: ['dr_number' => ?string, 'dr_file_path' => ?string, 'dr_file_name' => ?string]
+     * @throws InsufficientStockException  stock is short (nothing is saved)
+     * @throws \RuntimeException           the transaction is closed
+     */
+    public function deductStockForDelivery(Delivery $delivery): void
+    {
+        if ($this->status !== 'open') {
+            throw new \RuntimeException('This transaction is already closed.');
+        }
+
+        $delivery->loadMissing('items');
+
+        $lines = $this->items()->get()->keyBy('id');
+
+        $needByVariant = $delivery->items
+            ->groupBy(fn ($di) => $lines->get($di->transaction_item_id)?->item_variant_id)
+            ->map(fn ($group) => (int) $group->sum('quantity'))
+            ->filter(fn ($need, $variantId) => $variantId && $need > 0);
+
+        if ($needByVariant->isEmpty()) {
+            return;
+        }
+
+        $variants = $this->lockVariants($needByVariant->keys());
+
+        $short = [];
+        foreach ($needByVariant as $variantId => $need) {
+            $available = (int) ($variants->get($variantId)?->stock ?? 0);
+
+            if ($available < $need) {
+                $label   = $this->lineLabel($lines->firstWhere('item_variant_id', $variantId));
+                $short[] = "{$label} (available {$available}, needed {$need})";
+            }
+        }
+
+        if ($short) {
+            throw new InsufficientStockException('Not enough stock: ' . implode('; ', $short) . '.');
+        }
+
+        $by = auth()->id() ?? $delivery->delivered_by;
+
+        foreach ($needByVariant as $variantId => $need) {
+            $variants[$variantId]->applyStock(-$need, StockMovement::TYPE_DELIVERY, [
+                'transaction_id' => $this->id,
+                'delivery_id'    => $delivery->id,
+                'user_id'        => $by,
+                'reference'      => "Transaction: {$this->name}" . ($delivery->dr_number ? " · DR {$delivery->dr_number}" : ''),
+                'note'           => $delivery->note,
+            ]);
+        }
+    }
+
+    /**
+     * @deprecated The delivery stage now creates a DR (DeliveryReceiptService::issue) and stock
+     * is deducted when the signed copy is uploaded (deductStockForDelivery). Nothing calls this any
+     * more. It deducts stock immediately and ignores units already on a pending DR, so don't use it
+     * for new code.
      *
      * @param  array<int, array{transaction_item_id:int, quantity:int}>  $rows
      * @throws InsufficientStockException  stock is short (nothing is saved)
@@ -310,7 +364,7 @@ class Transaction extends Model
         ?int $deliveredBy = null,
         ?string $note = null,
         ?string $token = null,
-        array $dr = [] // DR
+        array $dr = []
     ): Delivery {
         $rows = $this->normalizeRows($rows);
 
@@ -336,7 +390,6 @@ class Transaction extends Model
 
             $lines = $this->linesWithDelivered();
 
-            // 1. Every row must be a real line with enough left to deliver.
             foreach ($rows as $row) {
                 $line = $lines->get($row['transaction_item_id'])
                     ?? throw new \RuntimeException('One of the items does not belong to this transaction.');
@@ -348,48 +401,17 @@ class Transaction extends Model
                 }
             }
 
-            // 2. Stock check per variant (two lines can share a variant).
-            $needByVariant = $rows
-                ->groupBy(fn ($r) => $lines[$r['transaction_item_id']]->item_variant_id)
-                ->map(fn ($group) => (int) $group->sum('quantity'));
-
-            $variants = $this->lockVariants($needByVariant->keys());
-
-            $short = [];
-            foreach ($needByVariant as $variantId => $need) {
-                $available = (int) ($variants->get($variantId)?->stock ?? 0);
-
-                if ($available < $need) {
-                    $label   = $this->lineLabel($lines->firstWhere('item_variant_id', $variantId));
-                    $short[] = "{$label} (available {$available}, needed {$need})";
-                }
-            }
-
-            if ($short) {
-                throw new InsufficientStockException('Not enough stock: ' . implode('; ', $short) . '.');
-            }
-
-            // 3. Save.
             $delivery = $this->deliveries()->create([
                 'delivered_by'  => $deliveredBy,
                 'delivered_at'  => now(),
                 'note'          => $note,
-                'dr_number'     => $dr['dr_number'] ?? null,     // DR
-                'dr_file_path'  => $dr['dr_file_path'] ?? null,  // DR
-                'dr_file_name'  => $dr['dr_file_name'] ?? null,  // DR
+                'dr_number'     => $dr['dr_number'] ?? null,
+                'dr_file_path'  => $dr['dr_file_path'] ?? null,
+                'dr_file_name'  => $dr['dr_file_name'] ?? null,
                 'is_return'     => false,
+                'status'        => Delivery::STATUS_DELIVERED,
                 'request_token' => $token,
             ]);
-
-            foreach ($needByVariant as $variantId => $need) {
-                $variants[$variantId]->applyStock(-$need, StockMovement::TYPE_DELIVERY, [
-                    'transaction_id' => $this->id,
-                    'delivery_id'    => $delivery->id,
-                    'user_id'        => $deliveredBy,
-                    'reference'      => "Transaction: {$this->name}" . (! empty($dr['dr_number']) ? " · DR {$dr['dr_number']}" : ''), // DR
-                    'note'           => $note,
-                ]);
-            }
 
             foreach ($rows as $row) {
                 $delivery->items()->create([
@@ -397,6 +419,9 @@ class Transaction extends Model
                     'quantity'            => $row['quantity'],
                 ]);
             }
+
+            // Same stock-out as a signed DR (checks stock, writes the ledger).
+            $this->deductStockForDelivery($delivery);
 
             return $delivery;
         });
@@ -412,6 +437,7 @@ class Transaction extends Model
      *   - replace = true  → the units stay on the order and can be delivered again
      *   - replace = false → the order shrinks by the returned quantity (amount is recalculated)
      *
+     * Only SIGNED deliveries can be returned (linesWithDelivered ignores pending / cancelled DRs).
      * Allowed in the delivery stage and in any stage after it.
      *
      * @param  array<int, array{transaction_item_id:int, quantity:int, written_off?:int, reason?:string, replace?:bool}>  $rows
@@ -479,11 +505,13 @@ class Transaction extends Model
             // 2. Save: one return document, one ledger row per outcome per line.
             $variants = $this->lockVariants($rows->map(fn ($r) => $lines[$r['transaction_item_id']]->item_variant_id));
 
+            // A return is final the moment it is saved, so its status is "delivered" (it counts in the sums).
             $delivery = $this->deliveries()->create([
                 'delivered_by'  => $returnedBy,
                 'delivered_at'  => now(),
                 'note'          => $note,
                 'is_return'     => true,
+                'status'        => Delivery::STATUS_DELIVERED,
                 'request_token' => $token,
             ]);
 
@@ -543,12 +571,17 @@ class Transaction extends Model
     /**
      * Close out everything that is still delivered (used when a deal is lost).
      * History is always kept: a "return" delivery is added, nothing is wiped.
+     * DRs that were never signed are cancelled first (no stock left for them).
      *
      * @param bool $restock true  → units go back on the shelf
      *                      false → units are written off (stock unchanged), $reason is kept
      */
     public function returnOutstanding(bool $restock = true, ?int $by = null, ?string $reason = null, ?string $note = null): void
     {
+        $this->deliveries()
+            ->where('status', Delivery::STATUS_PENDING)
+            ->update(['status' => Delivery::STATUS_CANCELLED, 'cancelled_at' => now()]);
+
         if (! $this->deliveries()->exists()) {
             return; // nothing was ever delivered
         }
@@ -562,7 +595,7 @@ class Transaction extends Model
                 'note'           => $note,
             ];
 
-            // delivered_quantity is a net sum (returns are negative), so this is only what is still out.
+            // delivered_quantity is a net sum of signed DRs and returns, so this is only what is still out.
             $out = $this->linesWithDelivered()->filter(fn ($l) => (int) $l->delivered_quantity > 0);
 
             if ($out->isEmpty()) {
@@ -576,6 +609,7 @@ class Transaction extends Model
                 'delivered_at' => now(),
                 'note'         => $note,
                 'is_return'    => true,
+                'status'       => Delivery::STATUS_DELIVERED,
             ]);
 
             foreach ($out as $line) {
@@ -694,10 +728,11 @@ class Transaction extends Model
         $this->refresh();
     }
 
+    /** Lines with their NET delivered quantity: signed DRs minus returns. Pending / cancelled DRs don't count. */
     private function linesWithDelivered(): Collection
     {
         return $this->items()
-            ->withSum('deliveryItems as delivered_quantity', 'quantity')
+            ->withSum(['deliveryItems as delivered_quantity' => fn ($q) => $q->confirmed()], 'quantity')
             ->get()
             ->keyBy('id');
     }

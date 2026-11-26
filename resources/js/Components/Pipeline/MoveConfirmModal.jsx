@@ -47,7 +47,7 @@ export default function MoveConfirmModal({ pendingMove, isMoving, onConfirm, onC
     return (
         <Modal show={Boolean(pendingMove)} onClose={onCancel} maxWidth={checks ? 'lg' : 'sm'}>
             {pendingMove && (
-                <div className="p-6">
+                <div className="max-h-[92dvh] overflow-y-auto p-4 sm:p-6">
                     <div className="flex items-start gap-4">
                         <span className={`flex size-10 shrink-0 items-center justify-center rounded-full ${wrap}`}>
                             <Icon className="size-5" />
@@ -102,7 +102,7 @@ export default function MoveConfirmModal({ pendingMove, isMoving, onConfirm, onC
                                                                 href={l.href}
                                                                 target="_blank"
                                                                 rel="noreferrer"
-                                                                className="inline-flex items-center gap-1 text-xs font-medium text-[#667292] hover:underline"
+                                                                className="inline-flex items-center gap-1 py-1 text-xs font-medium text-[#667292] hover:underline"
                                                             >
                                                                 <ExternalLink className="size-3" /> {l.label}
                                                             </a>
@@ -179,7 +179,7 @@ export default function MoveConfirmModal({ pendingMove, isMoving, onConfirm, onC
                                     value={reason}
                                     onChange={(e) => setReason(e.target.value)}
                                     aria-label="Reason for not restocking"
-                                    className="block w-full rounded-md border border-[#bccad6] px-3 py-2 text-sm focus:border-[#667292] focus:outline-none focus:ring-2 focus:ring-[#8d9db6]/40"
+                                    className="block w-full rounded-md border border-[#bccad6] px-3 py-2.5 text-base focus:border-[#667292] focus:outline-none focus:ring-2 focus:ring-[#8d9db6]/40 sm:py-2 sm:text-sm"
                                 >
                                     <option value="" disabled>Select a reason</option>
                                     {RETURN_REASONS.map((r) => (
@@ -190,13 +190,14 @@ export default function MoveConfirmModal({ pendingMove, isMoving, onConfirm, onC
                         </div>
                     )}
 
-                    <div className="mt-6 flex justify-end gap-2">
-                        <Button type="button" variant="outline" onClick={onCancel} disabled={isMoving}>
+                    <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                        <Button type="button" variant="outline" className="h-11 sm:h-auto" onClick={onCancel} disabled={isMoving}>
                             Cancel
                         </Button>
                         <Button
                             type="button"
                             variant={key === 'lost' ? 'destructive' : 'brand'}
+                            className="h-11 sm:h-auto"
                             onClick={() => onConfirm({ restock, reason: restock ? null : reason })}
                             disabled={isMoving || blocked}
                         >

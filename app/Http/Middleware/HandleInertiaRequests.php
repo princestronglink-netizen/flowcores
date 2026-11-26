@@ -109,6 +109,8 @@ class HandleInertiaRequests extends Middleware
                         ->filter(fn ($s) => $user->can($s->permissionName()))
                         ->pluck('id')
                         ->values(),
+
+                    'view_delivery_receipts' => $user->can('delivery.view'),
                 ] : null,
             ],
 

@@ -27,7 +27,7 @@ export default function StockToast({
         <div
             role="status"
             aria-live="polite"
-            className={`fixed bottom-4 right-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm items-start gap-3 rounded-lg border bg-white p-4 shadow-lg ${
+            className={`fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm items-start gap-3 rounded-lg border bg-white p-4 shadow-lg ${
                 isWarning ? 'border-amber-300' : 'border-[#bccad6]'
             }`}
         >

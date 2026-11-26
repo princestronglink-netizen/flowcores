@@ -6,6 +6,7 @@ import PipelineModal from '@/Components/Pipeline/PipelineModal';
 import DealResultOverlay from '@/Components/Pipeline/DealResultOverlay';
 import StockToast from '@/Components/Pipeline/StockToast';
 import DeliveryModal from '@/Components/Pipeline/DeliveryModal';
+import ConfirmDrModal from '@/Components/DeliveryReceipt/ConfirmDrModal';
 import MoveConfirmModal from '@/Components/Pipeline/MoveConfirmModal';
 import CardDetailModal from '@/Components/Pipeline/CardDetailModal';
 import BoardToolbar from '@/Components/Pipeline/BoardToolbar';
@@ -15,8 +16,8 @@ import { buildCompletionChecks } from '@/Components/Pipeline/completionChecks';
 import { Head, router, usePage } from '@inertiajs/react';
 import { Button } from '@/Components/ui/Button';
 import { Pencil, Plus } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { DndContext, DragOverlay, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
+import { useEffect, useRef, useState } from 'react';
+import { DndContext, DragOverlay, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
 
 const DEFAULT_WIN_MESSAGE = '🎉 Great job! This deal is officially closed-won!';
 const DEFAULT_LOSE_MESSAGE = "This one didn't close, but the next one will 💪";
@@ -88,6 +89,9 @@ export default function Index({ pipelines = [] }) {
     // { id, mode: 'deliver' | 'return' | 'history' }. Transactions only. Only the id is stored so the modal reads fresh data.
     const [delivery, setDelivery] = useState(null);
 
+    // The unsigned DR whose signed copy is being uploaded from a card.
+    const [confirmingDr, setConfirmingDr] = useState(null);
+
     // cardKey of the card whose details are open. Only the key is stored so the modal reads fresh data.
     const [viewingKey, setViewingKey] = useState(null);
 
@@ -101,6 +105,19 @@ export default function Index({ pipelines = [] }) {
 
     const [activeItem, setActiveItem] = useState(null);
     const [activeStageId, setActiveStageId] = useState(null);
+
+    // Mobile stage tabs: the board row and the column currently in view.
+    const boardRef = useRef(null);
+    const [activeCol, setActiveCol] = useState(0);
+    const tabsRef = useRef(null);
+
+    // Keep the highlighted tab centred in the tab bar while swiping between stages.
+    useEffect(() => {
+        const bar = tabsRef.current;
+        const tab = bar?.children[activeCol];
+        if (!tab) return;
+        bar.scrollTo({ left: tab.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2, behavior: 'smooth' });
+    }, [activeCol]);
 
     // Board search / filter (display only: moves still use the full, unfiltered data)
     const [query, setQuery] = useState('');
@@ -137,6 +154,27 @@ export default function Index({ pipelines = [] }) {
     const selectedPipeline = pipelineList[0];
 
     const stages = [...(selectedPipeline?.stages ?? [])].sort((a, b) => a.sort_order - b.sort_order);
+
+    // Mobile stage tabs: highlight the column in view, and jump to a column when a tab is tapped.
+    const onBoardScroll = (e) => {
+        const el = e.currentTarget;
+        const first = el.firstElementChild;
+        if (!first) return;
+        const lastIndex = Math.max(stages.length - 1, 0);
+
+        // At the far end the last column may not reach the left edge, so select it directly.
+        if (el.scrollLeft > 0 && el.scrollLeft + el.clientWidth >= el.scrollWidth - 2) {
+            setActiveCol(lastIndex);
+            return;
+        }
+
+        const step = first.offsetWidth + 12; // column width + gap
+        setActiveCol(Math.min(lastIndex, Math.round(el.scrollLeft / step)));
+    };
+
+    const goToStage = (i) => {
+        boardRef.current?.children[i]?.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
+    };
 
     const allCards = stages.flatMap((s) => s.transactions ?? []);
     const shownCards = allCards.filter(matchesFilter);
@@ -177,6 +215,35 @@ export default function Index({ pipelines = [] }) {
         setDelivery({ id, mode });
     };
 
+    // Void an unsigned DR from a card. No stock was deducted for it.
+    const voidDr = (dr) => {
+        if (!canRecordDelivery) return;
+        if (!window.confirm(`Void DR ${dr.dr_number}? The number stays used and the units can go on a new DR.`)) return;
+
+        router.post(
+            route('deliveries.cancel', dr.id),
+            {},
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onError: (errors) => setNotice(Object.values(errors)[0]),
+            }
+        );
+    };
+
+    // Every delivery button on a card comes here.
+    const handleDeliveryAction = (transaction, action, dr) => {
+        if (action === 'confirm-dr') {
+            if (canRecordDelivery) setConfirmingDr(dr);
+            return;
+        }
+        if (action === 'void-dr') {
+            voidDr(dr);
+            return;
+        }
+        openDelivery(transaction.id, action);
+    };
+
     // Stages can't be skipped: while dragging, only the neighbouring stages accept a drop.
     // Transactions can finish only from the final stage. Quotations and POs can finish from any stage.
     // "Lost Deal" is always allowed (if the user has the permission). Quotations and POs can't enter the delivery stage.
@@ -194,7 +261,11 @@ export default function Index({ pipelines = [] }) {
     const canFinish =
         activeIndex === -1 || activeIndex === stages.length - 1 || (activeItem && !isTransaction(activeItem));
 
-    const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
+    const sensors = useSensors(
+        useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+        // Phones / tablets: press and hold to drag, so a normal swipe still scrolls the board.
+        useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+    );
 
     const findCard = (key) => {
         for (const stage of stages) {
@@ -209,6 +280,7 @@ export default function Index({ pipelines = [] }) {
         if (card) {
             setActiveItem(card);
             setActiveStageId(stage.id);
+            navigator.vibrate?.(15); // short buzz so the user feels the card lift (where supported)
         }
     };
 
@@ -459,7 +531,8 @@ export default function Index({ pipelines = [] }) {
                             {selectedPipeline ? (
                                 <Button variant="brand" onClick={() => openEdit(selectedPipeline)}>
                                     <Pencil />
-                                    Edit Pipeline & Stages
+                                    <span className="sm:hidden">Edit stages</span>
+                                    <span className="hidden sm:inline">Edit Pipeline & Stages</span>
                                 </Button>
                             ) : (
                                 <Button variant="brand" onClick={openCreate}>
@@ -479,7 +552,7 @@ export default function Index({ pipelines = [] }) {
                             : 'No pipeline yet. Ask an administrator to set it up.'}
                     </p>
                 ) : (
-                    <div className="flex h-[calc(100dvh-13rem)] min-h-[560px] w-full min-w-0 flex-col gap-4 sm:h-[calc(100dvh-9rem)]">
+                    <div className="flex h-[calc(100dvh-8.5rem)] min-h-[440px] w-full min-w-0 flex-col gap-2 px-2 sm:h-[calc(100dvh-9rem)] sm:min-h-[520px] sm:gap-4 sm:px-0">
                         <BoardToolbar
                             query={query}
                             onQuery={setQuery}
@@ -489,8 +562,54 @@ export default function Index({ pipelines = [] }) {
                             total={allCards.length}
                         />
 
-                        <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-                            <div className="flex min-h-0 w-full min-w-0 flex-1 snap-x snap-mandatory items-stretch gap-3 overflow-x-auto pb-1 sm:snap-none sm:gap-4">
+                        {/* Phones only: stage tabs */}
+                        <div className="shrink-0 sm:hidden">
+                            <div
+                                ref={tabsRef}
+                                className="relative flex gap-1.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                            >
+                                {stages.map((stage, i) => (
+                                    <button
+                                        key={stage.id}
+                                        type="button"
+                                        onClick={() => goToStage(i)}
+                                        aria-current={activeCol === i ? 'true' : undefined}
+                                        className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm font-medium transition ${
+                                            activeCol === i
+                                                ? 'border-[#667292] bg-[#667292] text-white'
+                                                : 'border-[#bccad6] bg-white text-[#3a4157]'
+                                        }`}
+                                    >
+                                        {stage.stage_name}
+                                        <span
+                                            className={`rounded-full px-1.5 text-xs tabular-nums ${
+                                                activeCol === i ? 'bg-white/25' : 'bg-slate-100 text-slate-600'
+                                            }`}
+                                        >
+                                            {(stage.transactions ?? []).filter(matchesFilter).length}
+                                        </span>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        <DndContext
+                            sensors={sensors}
+                            onDragStart={handleDragStart}
+                            onDragEnd={handleDragEnd}
+                            onDragCancel={() => {
+                                setActiveItem(null);
+                                setActiveStageId(null);
+                            }}
+                        >
+                            <div
+                                ref={boardRef}
+                                onScroll={onBoardScroll}
+                                className={`flex min-h-0 w-full min-w-0 flex-1 items-stretch gap-3 overflow-x-auto overscroll-x-contain [scrollbar-width:none] sm:snap-none sm:gap-4 sm:pb-1 sm:[scrollbar-width:auto] max-sm:[&::-webkit-scrollbar]:hidden ${
+                                    // snapping is off while dragging so the board can auto-scroll to the next stage
+                                    activeItem ? 'snap-none' : 'snap-x snap-mandatory'
+                                }`}
+                            >
                                 {stages.map((stage, index) => (
                                     <StageColumn
                                         key={stage.id}
@@ -499,13 +618,13 @@ export default function Index({ pipelines = [] }) {
                                         accent={stageAccents[index % stageAccents.length]}
                                         disabled={!isAllowedStage(index)}
                                         showDelivery={deliveryIndex >= 0 && index >= deliveryIndex}
-                                        onDeliveryAction={(t, mode) => openDelivery(t.id, mode)}
+                                        onDeliveryAction={handleDeliveryAction}
                                         onOpen={(card) => setViewingKey(cardKey(card))}
                                     />
                                 ))}
                             </div>
 
-                            <div className="grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div className="grid shrink-0 grid-cols-2 gap-2 sm:gap-3">
                                 <DealDropZone
                                     variant="done"
                                     count={selectedPipeline?.won_count ?? 0}
@@ -546,14 +665,14 @@ export default function Index({ pipelines = [] }) {
                 onCancel={cancelMove}
             />
 
-               <CardDetailModal
-                    item={viewing?.card ?? null}
-                    stage={viewing?.stage ?? null}
-                    stageName={viewing?.stage.stage_name}
-                    checking={viewingChecking}
-                    isFirstStage={Boolean(viewing?.stage?.is_initial)}
-                    onClose={() => setViewingKey(null)}
-                />
+            <CardDetailModal
+                item={viewing?.card ?? null}
+                stage={viewing?.stage ?? null}
+                stageName={viewing?.stage.stage_name}
+                checking={viewingChecking}
+                isFirstStage={Boolean(viewing?.stage?.is_initial)}
+                onClose={() => setViewingKey(null)}
+            />
 
             <DealResultOverlay result={resultEffect} onClose={() => setResultEffect(null)} />
 
@@ -569,6 +688,8 @@ export default function Index({ pipelines = [] }) {
             <StockToast message={stockReturned} title="Stock updated" onClose={() => setStockReturned(null)} />
 
             <StockToast message={notice} title="Can't do that" tone="warning" onClose={() => setNotice(null)} />
+
+            <ConfirmDrModal delivery={confirmingDr} onClose={() => setConfirmingDr(null)} />
 
             <DeliveryModal
                 transaction={deliveryTransaction}

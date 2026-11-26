@@ -21,8 +21,8 @@ class PipelineController extends Controller
             // `variant` is loaded so every line has variant.label (size + unit of measure).
             'stages.transactions.items' => fn ($q) => $q
                 ->with('variant')
-                ->withSum('deliveryItems as delivered_quantity', 'quantity'),
-            // Delivery history shown in the modal (newest first).
+                ->withSum(['deliveryItems as delivered_quantity' => fn ($d) => $d->confirmed()], 'quantity')
+                ->withSum(['deliveryItems as pending_quantity' => fn ($d) => $d->pendingDr()], 'quantity'),
             'stages.transactions.deliveries' => fn ($q) => $q
                 ->with(['items', 'deliverer:id,name'])
                 ->latest('delivered_at')

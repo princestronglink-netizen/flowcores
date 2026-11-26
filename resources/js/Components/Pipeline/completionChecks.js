@@ -47,7 +47,7 @@ export function buildCompletionChecks(tx, { needQuotation, needPo, needDelivery,
     const lines = tx.items ?? [];
     const cpos = (tx.client_purchase_orders ?? []).filter((c) => c.status !== 'cancelled');
     const confirmedPos = cpos.filter((c) => c.status === 'confirmed'); // only confirmed POs are compared
-    const deliveries = (tx.deliveries ?? []).filter((d) => !d.is_return);
+    const deliveries = (tx.deliveries ?? []).filter((d) => !d.is_return && d.status !== 'cancelled');
 
     /* 1. Final quotation */
     if (needQuotation) {

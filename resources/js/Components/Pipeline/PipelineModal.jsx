@@ -213,7 +213,7 @@ export default function PipelineModal({ show, onClose, pipeline }) {
 
     return (
         <Modal show={show} onClose={close} maxWidth="3xl">
-            <form onSubmit={submit} noValidate className="flex max-h-[88vh] flex-col">
+            <form onSubmit={submit} noValidate className="flex max-h-[88dvh] flex-col">
                 {/* Header */}
                 <div className="flex items-center gap-3 border-b border-[#bccad6]/60 px-6 py-4">
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#eef1f5]">

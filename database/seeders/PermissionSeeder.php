@@ -19,17 +19,27 @@ class PermissionSeeder extends Seeder
             'pipeline.manage',
             'amounts.view',
             'roles.manage',
+
+            // Users: manage / reset passwords / touch admin accounts / send credentials.
             'users.manage',
-            // Who may record deliveries / returns (separate from moving cards into the stage).
+            'users.reset_password',
+            'users.manage_admins',
+            'users.send_credentials',
+
+            // Delivery receipts: see the list / create, confirm and cancel DRs / record returns.
+            'delivery.view',
             'delivery.record',
             'delivery.return',
+
             // Who may close a deal as Done (won) or Lost.
             'deal.won',
             'deal.lost',
-            // Quotations: see the list (+ print, which also needs amounts.view) / edit and restore versions.
+
+            // Quotations: see the list (+ print, which also needs amounts.view) / edit and restore versions / delete.
             'quotation.view',
             'quotation.edit',
             'quotation.delete',
+
             // Client POs: see the list / edit and cancel / confirm / delete.
             'client_po.view',
             'client_po.edit',
@@ -53,11 +63,17 @@ class PermissionSeeder extends Seeder
             'item.create',
             'item.edit',
             'item.delete',
+
             // Categories: see the list / create / edit / delete.
             'category.view',
             'category.create',
             'category.edit',
             'category.delete',
+
+            // Stock: see the ledger / receive stock / adjust stock.
+            'stock.ledger',
+            'stock.in',
+            'stock.adjust',
 
             // Activity log
             'activity.view',

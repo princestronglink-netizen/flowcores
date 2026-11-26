@@ -1,6 +1,6 @@
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { usePage } from '@inertiajs/react';
-import { AlertTriangle, CheckCircle2, History, Inbox, Truck, Undo2, XCircle } from 'lucide-react';
+import { AlertTriangle, Ban, CheckCircle2, FileCheck2, History, Inbox, Printer, Truck, Undo2, XCircle } from 'lucide-react';
 import { cx, priorityMeta } from '@/Components/ui/kit';
 
 /* Visual parts of the pipeline board. Drag/drop and move logic stays in Pages/Pipeline/Index.jsx. */
@@ -25,12 +25,13 @@ export const useCanViewAmounts = () => useCan('view_amounts');
 /** Unique key per card. */
 export const cardKey = (item) => `transaction-${item.id}`;
 
-/** { ordered, delivered } across all lines of a transaction. */
+/** { ordered, delivered, pending } across all lines of a transaction. */
 export function deliveryTotals(transaction) {
     const lines = transaction?.items ?? [];
     return {
         ordered: lines.reduce((s, l) => s + Number(l.quantity ?? 0), 0),
         delivered: lines.reduce((s, l) => s + Number(l.delivered_quantity ?? 0), 0),
+        pending: lines.reduce((s, l) => s + Number(l.pending_quantity ?? 0), 0),
     };
 }
 
@@ -89,13 +90,13 @@ export function CardBody({ item, stage }) {
             />
 
             <div className="flex items-baseline justify-between gap-2">
-                <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-slate-900">{item.name}</p>
+                <p className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900 sm:text-[13px]">{item.name}</p>
                 {canViewAmounts && (
-                    <span className="shrink-0 text-[13px] font-semibold tabular-nums text-slate-900">{currency(item.total)}</span>
+                    <span className="shrink-0 text-sm font-semibold tabular-nums text-slate-900 sm:text-[13px]">{currency(item.total)}</span>
                 )}
             </div>
 
-            <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-slate-500">
+            <div className="mt-1 flex items-center justify-between gap-2 text-[13px] text-slate-500 sm:mt-0.5 sm:text-xs">
                 <p className="min-w-0 flex-1 truncate">{clientName ?? 'No client'}</p>
 
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -124,7 +125,7 @@ export function CardBody({ item, stage }) {
             {deadline && (
                 <p
                     className={cx(
-                        'mt-1 flex items-center gap-1 text-[11px] font-medium',
+                        'mt-1.5 flex items-center gap-1 text-xs font-medium sm:mt-1 sm:text-[11px]',
                         deadline.overdue ? 'text-red-600' : deadline.dueToday ? 'text-amber-600' : 'text-slate-400',
                     )}
                     title={`${stage.max_days} ${stage.max_days === 1 ? 'day' : 'days'} allowed in ${stage.stage_name}`}
@@ -149,7 +150,7 @@ export function OverlayCard({ item, stage }) {
     return (
         <div
             className={cx(
-                'relative w-72 rotate-1 overflow-hidden rounded-md border px-2.5 py-2 pl-3.5 shadow-xl ring-1 ring-black/5',
+                'relative w-72 max-w-[80vw] rotate-1 overflow-hidden rounded-md border px-2.5 py-2 pl-3.5 shadow-xl ring-1 ring-black/5',
                 overdue ? 'border-red-300 bg-red-50' : 'border-slate-200 bg-white',
             )}
         >
@@ -177,10 +178,84 @@ function DeliveryProgress({ ordered, delivered }) {
 }
 
 /**
+ * Unsigned DRs of a card, each with Print, Confirm (upload the signed copy) and Void.
+ * PERMISSION (the server checks again): Confirm / Void need auth.can.record_delivery.
+ */
+function PendingDrs({ item, onDeliveryAction }) {
+    const mayDeliver = useCan('record_delivery');
+    const pendingDrs = (item.deliveries ?? []).filter((d) => !d.is_return && d.status === 'pending');
+    if (pendingDrs.length === 0) return null;
+
+    // Bigger tap targets on phones, compact on larger screens.
+    const icon =
+        'flex size-9 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 sm:size-6';
+
+    return (
+        // Clicks, touches and key presses in here must not drag or open the card.
+        <ul
+            className="mt-2 cursor-default space-y-1"
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+        >
+            {pendingDrs.map((d) => {
+                const units = (d.items ?? []).reduce((s, i) => s + Number(i.quantity ?? 0), 0);
+
+                return (
+                    <li key={d.id} className="flex items-center gap-1 rounded bg-amber-50 py-1 pl-2 pr-1 ring-1 ring-amber-200">
+                        <span className="min-w-0 flex-1 truncate text-[11px] text-amber-800" title="Waiting for signed copy">
+                            DR <b className="tabular-nums">{d.dr_number}</b> · {units} {units === 1 ? 'unit' : 'units'}
+                        </span>
+                        {d.dr_print_url && (
+                            <a
+                                href={d.dr_print_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className={icon}
+                                aria-label={`Print DR ${d.dr_number}`}
+                                title="Print DR"
+                            >
+                                <Printer className="size-3.5 sm:size-3" />
+                            </a>
+                        )}
+                        {mayDeliver && (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => onDeliveryAction(item, 'confirm-dr', { ...d, units })}
+                                    className="flex h-9 items-center gap-1 rounded bg-[#667292] px-2.5 text-xs font-medium text-white hover:bg-[#3a4157] sm:h-6 sm:px-1.5 sm:text-[11px]"
+                                    title="Upload the signed DR"
+                                >
+                                    <FileCheck2 className="size-3.5 sm:size-3" /> Confirm
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => onDeliveryAction(item, 'void-dr', d)}
+                                    className={cx(icon, 'hover:!bg-red-50 hover:!text-red-600')}
+                                    aria-label={`Void DR ${d.dr_number}`}
+                                    title="Void DR"
+                                >
+                                    <Ban className="size-3.5 sm:size-3" />
+                                </button>
+                            </>
+                        )}
+                    </li>
+                );
+            })}
+        </ul>
+    );
+}
+
+/**
  * stage         → the stage this card is in (used for the days-allowed deadline)
  * showDelivery  → show progress and actions (delivery stage and every stage after it)
  * canDeliver    → only in the delivery stage itself
  * onOpen        → click on the card (not on its buttons, not after a drag) opens the detail modal
+ *
+ * Touch screens: press and hold the card to drag it (see TouchSensor in Pages/Pipeline/Index.jsx).
+ * A normal swipe scrolls the board and the column.
  *
  * The Deliver / Return buttons also need the user's delivery.record / delivery.return permission.
  * History is read-only, so everyone who can see the board can open it.
@@ -191,18 +266,19 @@ function TransactionCard({ item, stage, showDelivery = false, canDeliver = false
     const mayDeliver = useCan('record_delivery');
     const mayReturn = useCan('record_return');
 
-    const { ordered, delivered } = deliveryTotals(item);
+    const { ordered, delivered, pending } = deliveryTotals(item);
     const stop = (e) => e.stopPropagation(); // don't start a drag from the buttons
+    const noDrag = { onPointerDown: stop, onMouseDown: stop, onTouchStart: stop };
     const hasHistory = (item.deliveries ?? []).length > 0;
 
-    const showDeliver = canDeliver && mayDeliver && delivered < ordered;
+    const showDeliver = canDeliver && mayDeliver && delivered + pending < ordered;
     const showReturn = mayReturn && delivered > 0;
 
     // Past the stage's day limit: the whole card turns red.
     const overdue = Boolean(stageDeadline(item, stage)?.overdue);
 
     const action =
-        'flex items-center justify-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#667292]/40';
+        'flex items-center justify-center gap-1 rounded px-2 py-2 text-xs font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#667292]/40 sm:py-1 sm:text-[11px]';
 
     return (
         <div
@@ -218,7 +294,7 @@ function TransactionCard({ item, stage, showDelivery = false, canDeliver = false
                 if (e.key === 'Enter' && e.target === e.currentTarget) onOpen?.(item);
             }}
             className={cx(
-                'relative shrink-0 touch-none cursor-grab overflow-hidden rounded-md border px-2.5 py-2 pl-3.5 transition',
+                'relative shrink-0 touch-manipulation select-none [-webkit-touch-callout:none] cursor-grab overflow-hidden rounded-lg border px-3 py-3 pl-4 transition active:scale-[0.98] sm:rounded-md sm:px-2.5 sm:py-2 sm:pl-3.5 sm:active:scale-100',
                 overdue
                     ? 'border-red-300 bg-red-50 hover:border-red-400 hover:shadow-sm'
                     : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm',
@@ -229,6 +305,8 @@ function TransactionCard({ item, stage, showDelivery = false, canDeliver = false
         >
             <CardBody item={item} stage={stage} />
 
+            <PendingDrs item={item} onDeliveryAction={onDeliveryAction} />
+
             {showDelivery && (
                 <>
                     <DeliveryProgress ordered={ordered} delivered={delivered} />
@@ -238,35 +316,35 @@ function TransactionCard({ item, stage, showDelivery = false, canDeliver = false
                             {showDeliver && (
                                 <button
                                     type="button"
-                                    onPointerDown={stop}
+                                    {...noDrag}
                                     onClick={() => onDeliveryAction(item, 'deliver')}
                                     className={cx(action, 'flex-1 bg-[#667292] text-white hover:bg-[#3a4157]')}
                                 >
-                                    <Truck className="size-3" />
+                                    <Truck className="size-3.5 sm:size-3" />
                                     {delivered > 0 ? 'Deliver more' : 'Deliver'}
                                 </button>
                             )}
                             {showReturn && (
                                 <button
                                     type="button"
-                                    onPointerDown={stop}
+                                    {...noDrag}
                                     onClick={() => onDeliveryAction(item, 'return')}
                                     className={cx(action, 'flex-1 border border-slate-200 text-slate-600 hover:bg-slate-50')}
                                 >
-                                    <Undo2 className="size-3" />
+                                    <Undo2 className="size-3.5 sm:size-3" />
                                     Return
                                 </button>
                             )}
                             {hasHistory && (
                                 <button
                                     type="button"
-                                    onPointerDown={stop}
+                                    {...noDrag}
                                     onClick={() => onDeliveryAction(item, 'history')}
                                     aria-label="Delivery history"
                                     title="Delivery history"
                                     className={cx(action, 'border border-slate-200 text-slate-500 hover:bg-slate-50')}
                                 >
-                                    <History className="size-3" />
+                                    <History className="size-3.5 sm:size-3" />
                                 </button>
                             )}
                         </div>
@@ -297,8 +375,8 @@ export function StageColumn({
             ref={setNodeRef}
             className={cx(
                 // h-full + min-h-0 keeps the column inside the board height so the card list can scroll
-                'flex h-full min-h-0 w-[85vw] shrink-0 snap-start flex-col overflow-hidden rounded-xl bg-slate-50 ring-1 ring-slate-200 transition',
-                'sm:w-auto sm:min-w-[16rem] sm:flex-1 sm:shrink sm:basis-0',
+                'flex h-full min-h-0 w-[calc(100%-1.5rem)] shrink-0 snap-start snap-always flex-col overflow-hidden rounded-xl bg-slate-50 ring-1 ring-slate-200 transition',
+                'sm:w-auto sm:min-w-[16rem] sm:max-w-none sm:flex-1 sm:shrink sm:basis-0',
                 isOver && 'bg-[#667292]/10 ring-2 ring-[#667292]',
                 disabled && 'opacity-40',
             )}
@@ -346,7 +424,7 @@ export function StageColumn({
             </div>
 
             {/* The card list scrolls on its own when there are many cards */}
-            <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain px-2 pb-2 [scrollbar-width:thin]">
+            <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-y-contain px-2 pb-2 [scrollbar-width:thin]">
                 {items.length === 0 ? (
                     <div className="flex flex-1 flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-slate-200 py-10 text-xs text-slate-400">
                         <Inbox className="size-5" />
@@ -395,7 +473,7 @@ export function DealDropZone({ variant, count = 0, disabled = false }) {
         <div
             ref={setNodeRef}
             className={cx(
-                'flex items-center gap-3 rounded-xl border-2 border-dashed px-4 py-2.5 transition',
+                'flex min-h-14 items-center gap-2 rounded-xl border-2 border-dashed px-3 py-2.5 transition sm:min-h-0 sm:gap-3 sm:px-4',
                 isOver ? over : base,
                 disabled && 'opacity-40',
             )}
@@ -403,7 +481,7 @@ export function DealDropZone({ variant, count = 0, disabled = false }) {
             <Icon className="size-5 shrink-0" />
             <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold">{label}</p>
-                <p className="truncate text-xs opacity-75">{hint}</p>
+                <p className="hidden truncate text-xs opacity-75 sm:block">{hint}</p>
             </div>
             <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold tabular-nums shadow-sm">{count}</span>
         </div>

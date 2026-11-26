@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class DeliveryItem extends Model
@@ -27,5 +28,17 @@ class DeliveryItem extends Model
     public function transactionItem()
     {
         return $this->belongsTo(TransactionItem::class);
+    }
+
+    /** Units that really left (signed DR uploaded) and returns. Use this wherever you sum "delivered". */
+    public function scopeConfirmed(Builder $query): Builder
+    {
+        return $query->whereHas('delivery', fn ($d) => $d->where('status', Delivery::STATUS_DELIVERED));
+    }
+
+    /** Units sitting on a DR that is not signed yet (stock not deducted). */
+    public function scopePendingDr(Builder $query): Builder
+    {
+        return $query->whereHas('delivery', fn ($d) => $d->where('status', Delivery::STATUS_PENDING));
     }
 }

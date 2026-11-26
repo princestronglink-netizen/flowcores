@@ -20,6 +20,7 @@ import {
     User,
     Users,
     X,
+    Truck,
 } from 'lucide-react';
 
 const LOGO_URL = '/images/flowcore-logo.png';
@@ -36,6 +37,7 @@ const navGroups = [
             { name: 'Transactions', route: 'transactions.index', icon: Receipt, needs: 'view_transactions' },
             { name: 'Pipelines', route: 'pipelines.index', icon: GitBranch, needs: 'view_pipeline' },
             { name: 'Clients', route: 'clients.index', icon: Building2, needs: 'view_clients' },
+            { name: 'Delivery receipts', route: 'delivery-receipts.index', icon: Truck, needs: 'view_delivery_receipts' },
         ],
     },
     {

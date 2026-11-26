@@ -6,12 +6,17 @@ use App\Exceptions\InsufficientStockException;
 use App\Models\ActivityLog;
 use App\Models\Delivery;
 use App\Models\Transaction;
+use App\Services\DeliveryReceiptService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 
 class DeliveryController extends Controller
 {
+    public function __construct(private DeliveryReceiptService $drs)
+    {
+    }
+
     private function rules(): array
     {
         return [
@@ -20,24 +25,6 @@ class DeliveryController extends Controller
             'items'                       => 'required|array|min:1',
             'items.*.transaction_item_id' => 'required|integer',
             'items.*.quantity'            => 'required|integer|min:0',
-        ];
-    }
-
-    private function drRules(): array
-    {
-        return [
-            'dr_number' => 'required|string|max:60',
-            'dr_file'   => 'required|file|mimes:pdf,jpg,jpeg,png,webp|max:10240',
-        ];
-    }
-
-    private function drMessages(): array
-    {
-        return [
-            'dr_number.required' => 'The DR number is required.',
-            'dr_file.required'   => 'The DR softcopy is required.',
-            'dr_file.mimes'      => 'The DR softcopy must be a PDF or an image (JPG, PNG, WEBP).',
-            'dr_file.max'        => 'The DR softcopy may not be larger than 10 MB.',
         ];
     }
 
@@ -50,11 +37,11 @@ class DeliveryController extends Controller
         ];
     }
 
-    /** [ordered, delivered] across all lines. */
+    /** [ordered, delivered] across all lines. Only signed DRs (and returns) count as delivered. */
     private function totals(Transaction $transaction): array
     {
         $lines = $transaction->items()
-            ->withSum('deliveryItems as delivered_quantity', 'quantity')
+            ->withSum(['deliveryItems as delivered_quantity' => fn ($q) => $q->confirmed()], 'quantity')
             ->get();
 
         return [
@@ -63,82 +50,125 @@ class DeliveryController extends Controller
         ];
     }
 
-    /** Record a (full or partial) delivery. The card never moves because of this. */
+    /** Create a DR for the units that will go out. Stock is NOT deducted here. */
     public function store(Request $request, Transaction $transaction)
     {
         if (Gate::denies('recordDelivery', $transaction)) {
-            return back()->withErrors([
-                'items' => "You don't have permission to record deliveries in this stage.",
-            ]);
+            return back()->withErrors(['items' => "You don't have permission to record deliveries in this stage."]);
         }
 
-        $validated = $request->validate($this->rules() + $this->drRules(), $this->drMessages());
+        $validated = $request->validate($this->rules());
 
-        if (collect($validated['items'])->sum(fn ($i) => (int) $i['quantity']) <= 0) {
-            return back()->withErrors(['items' => 'Enter a quantity to deliver for at least one item.']);
+        try {
+            $delivery = $this->drs->issue(
+                $transaction,
+                $validated['items'],
+                auth()->id(),
+                $validated['note'] ?? null,
+                $validated['request_token'] ?? null,
+            );
+        } catch (\RuntimeException $e) {
+            return back()->withErrors(['items' => $e->getMessage()]);
         }
+
+        $units = (int) $delivery->items()->sum('quantity');
+
+        if ($delivery->wasRecentlyCreated) {
+            ActivityLog::record(
+                'delivery.dr_issued',
+                "Created DR {$delivery->dr_number} for “{$transaction->name}”",
+                $transaction,
+                ['delivery_id' => $delivery->id, 'dr_number' => $delivery->dr_number, 'units' => $units, 'note' => $delivery->note],
+                $transaction->name,
+            );
+        }
+
+        return back()->with('stock', "DR {$delivery->dr_number} created for {$units} units. Print it from the card. Stock is deducted when you upload the signed copy.");
+    }
+
+    /** Signed DR comes back: upload it, deduct stock, count the units as delivered. */
+    public function confirm(Request $request, Delivery $delivery)
+    {
+        if (Gate::denies('confirm', $delivery)) {
+            return back()->withErrors(['dr_file' => "You don't have permission to record deliveries."]);
+        }
+
+        $transaction = $delivery->transaction;
+
+        $request->validate(
+            ['dr_file' => 'required|file|mimes:pdf,jpg,jpeg,png,webp|max:10240'],
+            [
+                'dr_file.required' => 'Upload the signed DR (PDF or image).',
+                'dr_file.mimes'    => 'The signed DR must be a PDF or an image (JPG, PNG, WEBP).',
+                'dr_file.max'      => 'The signed DR may not be larger than 10 MB.',
+            ],
+        );
 
         $file = $request->file('dr_file');
         $path = $file->store("delivery-receipts/{$transaction->id}", 'local');
 
         try {
-            $delivery = $transaction->recordDelivery(
-                $validated['items'],
-                auth()->id(),
-                $validated['note'] ?? null,
-                $validated['request_token'] ?? null,
-                [
-                    'dr_number'    => trim($validated['dr_number']),
-                    'dr_file_path' => $path,
-                    'dr_file_name' => $file->getClientOriginalName(),
-                ],
-            );
+            $this->drs->confirm($delivery, $path, $file->getClientOriginalName(), auth()->id());
         } catch (InsufficientStockException $e) {
             $this->discardFile($path);
 
-            return back()->withErrors(['items' => 'Delivery not recorded. ' . $e->getMessage()]);
+            return back()->withErrors(['dr_file' => 'Not confirmed. ' . $e->getMessage()]);
         } catch (\RuntimeException $e) {
             $this->discardFile($path);
 
-            return back()->withErrors(['items' => $e->getMessage()]);
+            return back()->withErrors(['dr_file' => $e->getMessage()]);
         } catch (\Throwable $e) {
             $this->discardFile($path);
 
             throw $e;
         }
 
-        if (! $delivery->wasRecentlyCreated) {
-            // Double click / retry: the first delivery was returned, so nothing new to log.
-            $this->discardFile($path);
-        } else {
-            ActivityLog::record(
-                'delivery.recorded',
-                "Recorded delivery for “{$transaction->name}” (DR {$delivery->dr_number})",
-                $transaction,
-                [
-                    'delivery_id' => $delivery->id,
-                    'dr_number'   => $delivery->dr_number,
-                    'units'       => (int) $delivery->items()->sum('quantity'),
-                    'note'        => $delivery->note,
-                ],
-                $transaction->name,
-            );
-        }
+        ActivityLog::record(
+            'delivery.recorded',
+            "Confirmed delivery for “{$transaction->name}” (DR {$delivery->dr_number})",
+            $transaction,
+            ['delivery_id' => $delivery->id, 'dr_number' => $delivery->dr_number, 'units' => (int) $delivery->items()->sum('quantity')],
+            $transaction->name,
+        );
 
         [$ordered, $delivered] = $this->totals($transaction);
 
         return back()->with('stock', $delivered >= $ordered
-            ? "\"{$transaction->name}\" fully delivered ({$delivered}/{$ordered}). You can move it forward now."
-            : "Partial delivery saved: {$delivered} of {$ordered} delivered. Deliver the rest whenever it's ready.");
+            ? "DR {$delivery->dr_number} confirmed. \"{$transaction->name}\" fully delivered ({$delivered}/{$ordered}). You can move it forward now."
+            : "DR {$delivery->dr_number} confirmed and stock deducted: {$delivered} of {$ordered} delivered.");
+    }
+
+    /** Void a DR that has not been signed yet. */
+    public function cancel(Delivery $delivery)
+    {
+        if (Gate::denies('cancel', $delivery)) {
+            return back()->withErrors(['items' => "You don't have permission to void DRs."]);
+        }
+
+        $transaction = $delivery->transaction;
+
+        try {
+            $this->drs->cancel($delivery);
+        } catch (\RuntimeException $e) {
+            return back()->withErrors(['items' => $e->getMessage()]);
+        }
+
+        ActivityLog::record(
+            'delivery.dr_cancelled',
+            "Voided DR {$delivery->dr_number} for “{$transaction->name}”",
+            $transaction,
+            ['delivery_id' => $delivery->id, 'dr_number' => $delivery->dr_number],
+            $transaction->name,
+        );
+
+        return back()->with('stock', "DR {$delivery->dr_number} voided. Its units can go on a new DR.");
     }
 
     /** Return delivered items: restock the good ones, write off the rest, replace or reduce the order. */
     public function returnItems(Request $request, Transaction $transaction)
     {
         if (Gate::denies('recordReturn', $transaction)) {
-            return back()->withErrors([
-                'items' => "You don't have permission to record returns.",
-            ]);
+            return back()->withErrors(['items' => "You don't have permission to record returns."]);
         }
 
         $validated = $request->validate($this->returnRules());
@@ -176,13 +206,13 @@ class DeliveryController extends Controller
                 "Recorded return for “{$transaction->name}”: {$restocked} restocked, {$writtenOff} written off",
                 $transaction,
                 [
-                    'delivery_id'  => $delivery->id,
-                    'returned'     => $returned,
-                    'restocked'    => $restocked,
-                    'written_off'  => $writtenOff,
-                    'cancelled'    => $cancelled,
+                    'delivery_id'   => $delivery->id,
+                    'returned'      => $returned,
+                    'restocked'     => $restocked,
+                    'written_off'   => $writtenOff,
+                    'cancelled'     => $cancelled,
                     'moved_back_to' => $target?->stage_name,
-                    'note'         => $delivery->note,
+                    'note'          => $delivery->note,
                 ],
                 $transaction->name,
             );
@@ -202,9 +232,11 @@ class DeliveryController extends Controller
         return back()->with('stock_returned', $message);
     }
 
-    /** The softcopy is private, so it is only served to logged-in users. */
+    /** The softcopy is private: only users allowed by DeliveryPolicy. */
     public function drFile(Delivery $delivery)
     {
+        Gate::authorize('viewFile', $delivery);
+
         abort_unless(
             $delivery->dr_file_path && Storage::disk('local')->exists($delivery->dr_file_path),
             404
