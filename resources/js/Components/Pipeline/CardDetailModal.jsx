@@ -517,6 +517,9 @@ export default function CardDetailModal({
     // PERMISSION: auth.can.edit_transaction = transaction.edit (the server checks this again)
     const canEditTransaction = useCan('edit_transaction');
 
+    // A confirmed client PO hides the Edit button (the server refuses it too).
+    const poConfirmed = (item?.client_purchase_orders ?? []).some((c) => c.status === 'confirmed');
+
     return (
         <Modal show={Boolean(item)} onClose={onClose} maxWidth="4xl">
             {item && (
@@ -583,7 +586,7 @@ export default function CardDetailModal({
                     </div>
 
                     <div className="flex items-center justify-end gap-2 border-t bg-muted/30 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-2">
-                        {canEditTransaction && (
+                        {canEditTransaction && !poConfirmed && (
                             <Link
                                 className="flex-1 sm:flex-none"
                                 href={route('transactions.edit', { transaction: item.id, from: 'pipeline' })}

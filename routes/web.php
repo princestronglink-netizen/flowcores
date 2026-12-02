@@ -11,6 +11,7 @@ use App\Http\Controllers\RolePermissionController;
 use App\Http\Controllers\StockAdjustController;
 use App\Http\Controllers\StockInController;
 use App\Http\Controllers\StockMovementController;
+use App\Http\Controllers\TransactionBillingController;
 use App\Http\Controllers\TransactionController;
 use App\Http\Controllers\TransactionQuotationController;
 use App\Http\Controllers\UserController;
@@ -18,6 +19,7 @@ use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\DeliveryReceiptController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
+use App\Http\Controllers\NotificationController;
 
 Route::middleware(['auth'])->group(function () {
 
@@ -38,24 +40,38 @@ Route::middleware(['auth'])->group(function () {
     Route::patch('transactions/{transaction}/status', [TransactionController::class, 'updateStatus'])
         ->name('transactions.updateStatus');
 
+    // Mark a won deal as billed to the client (or correct / undo it). Needs billing.mark.
+    Route::put('transactions/{transaction}/billing', [TransactionBillingController::class, 'update'])
+        ->name('transactions.billing.update');
+    Route::delete('transactions/{transaction}/billing', [TransactionBillingController::class, 'destroy'])
+        ->name('transactions.billing.destroy');
+
     // ---- Quotations: a document of the transaction (issued by the pipeline, edited in the transaction) ----
-    // Permissions are checked inside TransactionQuotationController with Gate::authorize(...):
+    // Permissions are checked here with route middleware (TransactionPolicy):
     //   index         -> viewQuotations (quotation.view)
-    //   print         -> printQuotation (quotation.view + amounts.view)
-    //   printVersion  -> printQuotation
+    //   print         -> printQuotation (quotation.view)
+    //   printVersion  -> printQuotation (quotation.view)
     //   restore       -> editQuotation  (quotation.edit)
-    Route::get('quotations', [TransactionQuotationController::class, 'index'])->name('quotations.index');
+    // amounts.view is NOT required to print: without it the sheet prints with every price,
+    // total and percentage blank (TransactionQuotationController removes them on the server).
+    Route::get('quotations', [TransactionQuotationController::class, 'index'])
+        ->middleware('can:viewQuotations,App\Models\Transaction')
+        ->name('quotations.index');
     Route::get('transactions/{transaction}/quotation/print', [TransactionQuotationController::class, 'print'])
+        ->middleware('can:printQuotation,transaction')
         ->name('transactions.quotation.print');
     // Print an older version (rebuilt from its stored snapshot).
     Route::get('transactions/{transaction}/versions/{version}/print', [TransactionQuotationController::class, 'printVersion'])
+        ->middleware('can:printQuotation,transaction')
         ->name('transactions.versions.print');
     // Go back to an older version (copies it into a new version, history is kept).
     Route::post('transactions/{transaction}/versions/{version}/restore', [TransactionQuotationController::class, 'restore'])
+        ->middleware('can:editQuotation,transaction')
         ->name('transactions.versions.restore');
 
     // ---- Client purchase orders (created by the pipeline, so no create/store) ----
-    Route::resource('client-purchase-orders', ClientPurchaseOrderController::class)->only(['index', 'edit', 'update', 'destroy']);
+    // No edit/update: a draft follows the quotation and a confirmed PO is frozen.
+    Route::resource('client-purchase-orders', ClientPurchaseOrderController::class)->only(['index', 'destroy']);
     Route::post('client-purchase-orders/{client_purchase_order}/confirm', [ClientPurchaseOrderController::class, 'confirm'])
         ->name('client-purchase-orders.confirm');
     Route::patch('client-purchase-orders/{client_purchase_order}/cancel', [ClientPurchaseOrderController::class, 'cancel'])
@@ -137,6 +153,11 @@ Route::middleware(['auth'])->group(function () {
     Route::get('deliveries/{delivery}/print', [DeliveryReceiptController::class, 'print'])->name('deliveries.print');
     Route::post('deliveries/{delivery}/confirm', [DeliveryController::class, 'confirm'])->name('deliveries.confirm');
     Route::post('deliveries/{delivery}/cancel', [DeliveryController::class, 'cancel'])->name('deliveries.cancel');
+
+    // ---- Notification bell ----
+    Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.readAll');
+    Route::post('notifications/{id}/read', [NotificationController::class, 'read'])->name('notifications.read');
 });
 
 // Login / logout routes. Uncomment if you use Breeze or Fortify and the file exists:

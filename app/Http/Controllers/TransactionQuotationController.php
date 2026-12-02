@@ -10,11 +10,19 @@ use App\Models\ItemVariant;
 use App\Models\Transaction;
 use App\Models\TransactionVersion;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Inertia\Inertia;
 
 /**
  * The quotation is a document of the transaction. There is nothing to create or edit here:
  * editing happens in the transaction form, this controller lists, prints and restores.
+ *
+ * CONFIRMED CLIENT PO: the quotation is locked. The list marks those rows (po_confirmed)
+ * and restore() refuses them.
+ *
+ * AMOUNTS: without amounts.view the quotation can still be listed and printed, but every price,
+ * total and percentage is removed on the server (so it is blank on screen AND on paper).
  *
  * ACTIVITY LOG: restores and prints of the current quotation are logged.
  */
@@ -22,39 +30,62 @@ class TransactionQuotationController extends Controller
 {
     use ResolvesPerPage;
 
+    /** Totals / percentages that must never reach a user without amounts.view. */
+    private const HIDDEN_TOTALS = [
+        'amount', 'subtotal', 'markup_percent', 'markup_amount',
+        'vat_percent', 'vat_amount', 'total',
+    ];
+
+    /** Per-line prices. */
+    private const HIDDEN_ITEM_FIELDS = ['unit_price', 'subtotal', 'line_total'];
+
     /** Every transaction that has been issued a quotation number. */
     public function index(Request $request)
     {
         $search  = trim($request->string('search')->toString());
         $perPage = $this->perPage($request);
 
-        return Inertia::render('Quotation/Index', [
-            'quotations' => Transaction::with(['client', 'contactPerson', 'items', 'stage'])
-                ->whereNotNull('quotation_number')
-                ->when($search !== '', function ($q) use ($search) {
-                    $like = '%' . addcslashes($search, '%_\\') . '%';
+        $quotations = Transaction::with(['client', 'contactPerson', 'items', 'stage'])
+            // po_confirmed = true when the transaction has a confirmed client PO (quotation is locked).
+            ->withExists([
+                'clientPurchaseOrders as po_confirmed' => fn ($q) => $q->where('status', 'confirmed'),
+            ])
+            ->whereNotNull('quotation_number')
+            ->when($search !== '', function ($q) use ($search) {
+                $like = '%' . addcslashes($search, '%_\\') . '%';
 
-                    $q->where(function ($q) use ($like) {
-                        $q->where('quotation_number', 'like', $like)
-                            ->orWhere('name', 'like', $like)
-                            ->orWhere('prepared_by', 'like', $like)
-                            ->orWhereHas('client', fn ($c) => $c->where('client_name', 'like', $like))
-                            ->orWhereHas('contactPerson', fn ($c) => $c->where('contact_person', 'like', $like))
-                            ->orWhereHas('stage', fn ($s) => $s->where('stage_name', 'like', $like));
-                    });
-                })
-                ->latest('quotation_issued_at')
-                ->latest('id')
-                ->paginate($perPage)
-                ->withQueryString(),
-            'filters' => ['search' => $search, 'per_page' => $perPage],
+                $q->where(function ($q) use ($like) {
+                    $q->where('quotation_number', 'like', $like)
+                        ->orWhere('name', 'like', $like)
+                        ->orWhere('prepared_by', 'like', $like)
+                        ->orWhereHas('client', fn ($c) => $c->where('client_name', 'like', $like))
+                        ->orWhereHas('contactPerson', fn ($c) => $c->where('contact_person', 'like', $like))
+                        ->orWhereHas('stage', fn ($s) => $s->where('stage_name', 'like', $like));
+                });
+            })
+            ->latest('quotation_issued_at')
+            ->latest('id')
+            ->paginate($perPage)
+            ->withQueryString();
+
+        // No amounts.view = the prices never leave the server.
+        if (! $request->user()->can('amounts.view')) {
+            $quotations->getCollection()->each(function ($t) {
+                $t->makeHidden(self::HIDDEN_TOTALS);
+                $t->items->each->makeHidden(self::HIDDEN_ITEM_FIELDS);
+            });
+        }
+
+        return Inertia::render('Quotation/Index', [
+            'quotations' => $quotations,
+            'filters'    => ['search' => $search, 'per_page' => $perPage],
             // Lets the page tell "no quotations at all" apart from "no search match".
-            'hasAny'  => Transaction::whereNotNull('quotation_number')->exists(),
+            'hasAny'     => Transaction::whereNotNull('quotation_number')->exists(),
         ]);
     }
 
     /** Printable / PDF-able view of the current version (the sent copy once the card is past the quotation stage). */
-    public function print(Transaction $transaction)
+    public function print(Request $request, Transaction $transaction)
     {
         abort_unless($transaction->hasQuotation(), 404);
 
@@ -74,41 +105,52 @@ class TransactionQuotationController extends Controller
             $transaction->name,
         );
 
+        $canViewAmounts = $request->user()->can('amounts.view');
+
+        $quotation = $this->withPricing(
+            $doc,
+            (float) $transaction->markup_percent,
+            (float) $transaction->vat_percent,
+            [
+                'remarks'              => $remarks,
+                'prepared_by'          => $transaction->prepared_by,
+                'prepared_by_position' => $transaction->prepared_by_position,
+            ],
+        );
+
         return Inertia::render('Quotation/Print', [
-            'quotation' => $this->withPricing(
-                $doc,
-                (float) $transaction->markup_percent,
-                (float) $transaction->vat_percent,
-                [
-                    'remarks'              => $remarks,
-                    'prepared_by'          => $transaction->prepared_by,
-                    'prepared_by_position' => $transaction->prepared_by_position,
-                ],
-            ),
+            // Strip AFTER withPricing(), because that is what adds markup_percent / vat_percent.
+            'quotation'      => $canViewAmounts ? $quotation : $this->withoutAmounts($quotation),
+            'canViewAmounts' => $canViewAmounts,
         ]);
     }
 
     /** Printable view of an older version, rebuilt from its stored snapshot. */
-    public function printVersion(Transaction $transaction, TransactionVersion $version)
+    public function printVersion(Request $request, Transaction $transaction, TransactionVersion $version)
     {
         abort_unless($version->transaction_id === $transaction->id, 404);
 
         $s = $version->snapshot;
 
+        $canViewAmounts = $request->user()->can('amounts.view');
+
         // Versions saved before markup/VAT existed were priced without them, so they print as 0.
         // Versions saved before "prepared by" existed fall back to the current values.
         // Old snapshots stored remarks under "note".
+        $quotation = $this->withPricing(
+            $transaction->versionDocument($version),
+            (float) ($s['markup_percent'] ?? 0),
+            (float) ($s['vat_percent'] ?? 0),
+            [
+                'remarks'              => $s['remarks'] ?? $s['note'] ?? null,
+                'prepared_by'          => $s['prepared_by'] ?? $transaction->prepared_by,
+                'prepared_by_position' => $s['prepared_by_position'] ?? $transaction->prepared_by_position,
+            ],
+        );
+
         return Inertia::render('Quotation/Print', [
-            'quotation' => $this->withPricing(
-                $transaction->versionDocument($version),
-                (float) ($s['markup_percent'] ?? 0),
-                (float) ($s['vat_percent'] ?? 0),
-                [
-                    'remarks'              => $s['remarks'] ?? $s['note'] ?? null,
-                    'prepared_by'          => $s['prepared_by'] ?? $transaction->prepared_by,
-                    'prepared_by_position' => $s['prepared_by_position'] ?? $transaction->prepared_by_position,
-                ],
-            ),
+            'quotation'      => $canViewAmounts ? $quotation : $this->withoutAmounts($quotation),
+            'canViewAmounts' => $canViewAmounts,
         ]);
     }
 
@@ -201,6 +243,37 @@ class TransactionQuotationController extends Controller
 
         foreach ($extra as $key => $value) {
             $doc->{$key} = $value;
+        }
+
+        return $doc;
+    }
+
+    /**
+     * Remove every price, total and percentage from the print data (array or model),
+     * so users without amounts.view never receive them.
+     */
+    private function withoutAmounts(mixed $doc): mixed
+    {
+        if (is_array($doc)) {
+            $doc = Arr::except($doc, self::HIDDEN_TOTALS);
+
+            $doc['items'] = collect($doc['items'] ?? [])
+                ->map(fn ($item) => Arr::except((array) $item, self::HIDDEN_ITEM_FIELDS))
+                ->values()
+                ->all();
+
+            return $doc;
+        }
+
+        // Eloquent model (current version).
+        $doc->makeHidden(self::HIDDEN_TOTALS);
+
+        $items = $doc->items ?? null;
+
+        if ($items instanceof Collection) {
+            $items->each(fn ($item) => is_object($item) && method_exists($item, 'makeHidden')
+                ? $item->makeHidden(self::HIDDEN_ITEM_FIELDS)
+                : null);
         }
 
         return $doc;

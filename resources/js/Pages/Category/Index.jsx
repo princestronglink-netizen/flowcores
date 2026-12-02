@@ -39,7 +39,11 @@ export default function Index({ categories: paginator, filters: initialFilters, 
                 toolbar={
                     canCreate ? (
                         <PageToolbar>
-                            <Button variant="brand" onClick={() => setModal({ open: true, category: null })}>
+                            <Button
+                                variant="brand"
+                                className="min-h-11 w-full sm:min-h-0 sm:w-auto"
+                                onClick={() => setModal({ open: true, category: null })}
+                            >
                                 <Plus />
                                 New Category
                             </Button>
@@ -47,14 +51,20 @@ export default function Index({ categories: paginator, filters: initialFilters, 
                     ) : undefined
                 }
             >
-                <div className="p-5">
+                <div className="p-3 sm:p-5">
                     {!noData && (
                         <FilterBar>
                             <SearchBox
                                 value={filters.search}
                                 onChange={(v) => setFilter('search', v)}
                                 placeholder="Search categories"
+                                label="Search categories"
                             />
+                            {filters.search && (
+                                <Button variant="ghost" onClick={() => setFilter('search', '')} className="min-h-11 w-full sm:min-h-0 sm:w-auto">
+                                    Clear search
+                                </Button>
+                            )}
                         </FilterBar>
                     )}
 

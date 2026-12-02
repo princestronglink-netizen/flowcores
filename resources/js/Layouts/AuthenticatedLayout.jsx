@@ -22,6 +22,7 @@ import {
     X,
     Truck,
 } from 'lucide-react';
+import NotificationBell from '@/Components/NotificationBell';
 
 const LOGO_URL = '/images/flowcore-logo.png';
 const STORAGE_KEY = 'flowcore:sidebar-collapsed';
@@ -243,6 +244,7 @@ export default function AuthenticatedLayout({ header, children, fullWidth = true
                     </button>
                     <div className="h-5 w-px bg-slate-200" />
                     <div className="min-w-0 flex-1">{header}</div>
+                    <NotificationBell />
                 </header>
 
                 <main className="flex min-w-0 flex-1 flex-col">

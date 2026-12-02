@@ -1,7 +1,6 @@
 // resources/js/Pages/Stock/In.jsx
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import PageHeading from '@/Components/PageHeading';
-import PageCard from '@/Components/PageCard';
 import StockToast from '@/Components/Pipeline/StockToast';
 import { Button } from '@/Components/ui/Button';
 import { Head, useForm, usePage } from '@inertiajs/react';
@@ -11,8 +10,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 const today = () => new Date().toISOString().slice(0, 10);
 const emptyLine = (variantId = '') => ({ item_variant_id: variantId, quantity: '' });
 
+// 16px text + 44px height on phones: no iOS zoom, easy to tap.
 const fieldClass =
-    'mt-1.5 block w-full rounded-md border border-[#bccad6] px-3 py-2 text-sm text-[#3a4157] focus:border-[#667292] focus:outline-none focus:ring-2 focus:ring-[#8d9db6]/40';
+    'mt-1.5 block min-h-11 w-full rounded-md border border-[#bccad6] px-3 py-2 text-base text-[#3a4157] focus:border-[#667292] focus:outline-none focus:ring-2 focus:ring-[#8d9db6]/40 sm:min-h-0 sm:text-sm';
 const labelClass = 'block text-sm font-medium text-[#3a4157]';
 const errorClass = 'mt-1 text-xs text-red-600';
 
@@ -26,7 +26,7 @@ const formatDate = (v) => new Date(v).toLocaleDateString(undefined, { dateStyle:
 /**
  * Searchable item picker.
  * Type to filter by item, brand or size (every word you type must match, in any order,
- * e.g. "nail 2" or "holcim 40kg"). Use ↑ ↓ and Enter, or click, to choose.
+ * e.g. "nail 2" or "holcim 40kg"). Use ↑ ↓ and Enter, or tap/click, to choose.
  * Items already used on another line of the receipt are shown but cannot be picked again.
  */
 function ItemCombobox({ variants, value, usedIds, onChange }) {
@@ -61,14 +61,18 @@ function ItemCombobox({ variants, value, usedIds, onChange }) {
         close();
     };
 
-    // close when clicking outside
+    // close when tapping/clicking outside
     useEffect(() => {
         if (!open) return;
         const onDown = (e) => {
             if (rootRef.current && !rootRef.current.contains(e.target)) close();
         };
         document.addEventListener('mousedown', onDown);
-        return () => document.removeEventListener('mousedown', onDown);
+        document.addEventListener('touchstart', onDown, { passive: true });
+        return () => {
+            document.removeEventListener('mousedown', onDown);
+            document.removeEventListener('touchstart', onDown);
+        };
     }, [open]);
 
     // keep the highlighted row inside the visible part of the list
@@ -112,7 +116,7 @@ function ItemCombobox({ variants, value, usedIds, onChange }) {
                     aria-expanded={open}
                     aria-autocomplete="list"
                     autoComplete="off"
-                    placeholder="Type to search item, brand or size"
+                    placeholder="Search item, brand or size"
                     value={open ? query : selected?.label ?? ''}
                     onFocus={() => {
                         setOpen(true);
@@ -124,7 +128,7 @@ function ItemCombobox({ variants, value, usedIds, onChange }) {
                         setActive(0);
                     }}
                     onKeyDown={onKeyDown}
-                    className={`${fieldClass} mt-0 pl-9 pr-9`}
+                    className={`${fieldClass} mt-0 pl-9 pr-11`}
                 />
                 {open ? (
                     <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 rotate-180 text-[#667292]" />
@@ -136,7 +140,7 @@ function ItemCombobox({ variants, value, usedIds, onChange }) {
                             onChange('');
                             inputRef.current?.focus();
                         }}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#667292] hover:text-red-600"
+                        className="absolute right-1 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center text-[#667292] hover:text-red-600"
                     >
                         <X className="size-4" />
                     </button>
@@ -149,7 +153,7 @@ function ItemCombobox({ variants, value, usedIds, onChange }) {
                 <ul
                     ref={listRef}
                     role="listbox"
-                    className="absolute left-0 right-0 z-30 mt-1 max-h-64 overflow-auto rounded-md border border-[#bccad6] bg-white py-1 shadow-lg"
+                    className="absolute left-0 right-0 z-30 mt-1 max-h-[40vh] overflow-auto overscroll-contain rounded-md border border-[#bccad6] bg-white py-1 shadow-lg sm:max-h-64"
                 >
                     {results.length === 0 ? (
                         <li className="px-3 py-3 text-sm text-[#667292]">
@@ -170,7 +174,7 @@ function ItemCombobox({ variants, value, usedIds, onChange }) {
                                         choose(v);
                                     }}
                                     onMouseEnter={() => setActive(i)}
-                                    className={`flex items-center justify-between gap-3 px-3 py-2 text-sm ${
+                                    className={`flex min-h-12 items-center justify-between gap-3 px-3 py-2 text-sm sm:min-h-0 ${
                                         taken
                                             ? 'cursor-not-allowed text-[#9aa5b5]'
                                             : 'cursor-pointer text-[#3a4157]'
@@ -178,7 +182,8 @@ function ItemCombobox({ variants, value, usedIds, onChange }) {
                                         String(v.id) === String(value) ? 'font-semibold' : ''
                                     }`}
                                 >
-                                    <span className="min-w-0 flex-1 truncate">{v.label}</span>
+                                    {/* wraps on phones instead of cutting the name off */}
+                                    <span className="min-w-0 flex-1 break-words sm:truncate">{v.label}</span>
                                     <span className="shrink-0 text-xs text-[#667292]">
                                         {taken ? 'Already added' : `${v.stock} in stock`}
                                     </span>
@@ -242,18 +247,28 @@ export default function In({ variants = [], receipts = [] }) {
         });
     };
 
+    const summary = (
+        <>
+            {validLines.length} {validLines.length === 1 ? 'item' : 'items'} · <b className="text-[#3a4157]">{totalUnits}</b> units
+        </>
+    );
+
     return (
         <AuthenticatedLayout header={<PageHeading title="Stock In" subtitle="Receive stock from a supplier and log it." />}>
             <Head title="Stock In" />
 
-            <div className="mx-auto grid w-full max-w-[1600px] gap-6 p-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] 2xl:p-10">
+            <div className="mx-auto grid w-full max-w-[1600px] gap-4 p-3 sm:gap-6 sm:p-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] 2xl:p-10">
                 {/* ---------- Receipt form ---------- */}
-                <form onSubmit={submit} noValidate className="rounded-lg border border-[#bccad6] bg-white p-6">
-                    <div className="flex items-center gap-3 border-b border-[#bccad6] pb-5">
+                <form
+                    onSubmit={submit}
+                    noValidate
+                    className="min-w-0 rounded-lg border border-[#bccad6] bg-white p-4 pb-6 sm:p-6"
+                >
+                    <div className="flex items-center gap-3 border-b border-[#bccad6] pb-4 sm:pb-5">
                         <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#eef1f5] text-[#667292]">
                             <PackagePlus className="size-5" />
                         </span>
-                        <div>
+                        <div className="min-w-0">
                             <h2 className="text-base font-semibold text-[#3a4157]">New receipt</h2>
                             <p className="text-sm text-[#667292]">Add everything that arrived in this delivery, then save once.</p>
                         </div>
@@ -282,12 +297,12 @@ export default function In({ variants = [], receipts = [] }) {
 
                     {/* Lines */}
                     <div className="mt-6">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                             <h3 className="text-sm font-semibold text-[#3a4157]">Items received</h3>
-                            <button type="button" onClick={addLine}
-                                className="flex items-center gap-1 text-xs font-semibold text-[#667292] hover:underline">
-                                <Plus className="size-3.5" /> Add item
-                            </button>
+                            <Button type="button" variant="outline" onClick={addLine} className="min-h-11 sm:min-h-0">
+                                <Plus />
+                                Add item
+                            </Button>
                         </div>
 
                         {typeof errors.items === 'string' && <p className={errorClass}>{errors.items}</p>}
@@ -300,8 +315,12 @@ export default function In({ variants = [], receipts = [] }) {
                                 const lineError = errors[`items.${index}.item_variant_id`] || errors[`items.${index}.quantity`];
 
                                 return (
-                                    <li key={index} className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-[minmax(0,1fr)_110px_32px] sm:items-start">
-                                        <div>
+                                    // Phones: item on its own row, then Qty + remove button. sm+: one row.
+                                    <li
+                                        key={index}
+                                        className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 p-3 sm:grid-cols-[minmax(0,1fr)_110px_32px] sm:items-start"
+                                    >
+                                        <div className="col-span-2 sm:col-span-1">
                                             <ItemCombobox
                                                 variants={variants}
                                                 value={row.item_variant_id}
@@ -318,17 +337,21 @@ export default function In({ variants = [], receipts = [] }) {
                                         </div>
 
                                         <input
-                                            type="number" min={1} step={1} placeholder="Qty"
+                                            type="number" inputMode="numeric" min={1} step={1} placeholder="Qty"
                                             value={row.quantity}
                                             onChange={(e) => setLine(index, { quantity: e.target.value })}
                                             aria-label="Quantity received"
                                             className={`${fieldClass} mt-0 text-right`}
                                         />
 
-                                        <div className="flex justify-end sm:pt-2">
+                                        <div className="flex items-center justify-end sm:h-9">
                                             {items.length > 1 && (
-                                                <button type="button" onClick={() => removeLine(index)}
-                                                    aria-label="Remove line" className="text-[#667292] hover:text-red-600">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => removeLine(index)}
+                                                    aria-label="Remove line"
+                                                    className="flex size-11 items-center justify-center rounded-md text-[#667292] hover:bg-red-50 hover:text-red-600 sm:size-8"
+                                                >
                                                     <Trash2 className="size-4" />
                                                 </button>
                                             )}
@@ -337,6 +360,16 @@ export default function In({ variants = [], receipts = [] }) {
                                 );
                             })}
                         </ul>
+
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={addLine}
+                            className="mt-3 min-h-11 w-full border-dashed sm:hidden"
+                        >
+                            <Plus />
+                            Add another item
+                        </Button>
                     </div>
 
                     <div className="mt-5">
@@ -346,29 +379,42 @@ export default function In({ variants = [], receipts = [] }) {
                         {errors.note && <p className={errorClass}>{errors.note}</p>}
                     </div>
 
-                    <div className="mt-6 flex items-center justify-between gap-3 border-t border-[#bccad6] pt-4">
-                        <p className="text-sm text-[#667292]">
-                            {validLines.length} {validLines.length === 1 ? 'item' : 'items'} · <b className="text-[#3a4157]">{totalUnits}</b> units
-                        </p>
+                    {/* Desktop footer. Phones use the fixed bar below. */}
+                    <div className="mt-6 hidden items-center justify-between gap-3 border-t border-[#bccad6] pt-4 sm:flex">
+                        <p className="text-sm text-[#667292]">{summary}</p>
                         <Button type="submit" variant="brand" disabled={processing || validLines.length === 0}>
                             {processing ? 'Saving…' : 'Save receipt'}
                         </Button>
                     </div>
+
+                    {/* Phones: totals and Save always within thumb reach */}
+                    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(15,23,42,0.06)] backdrop-blur sm:hidden">
+                        <div className="flex items-center gap-3">
+                            <p className="min-w-0 flex-1 text-sm text-[#667292]">{summary}</p>
+                            <Button type="submit" variant="brand" className="min-h-11 shrink-0 px-6" disabled={processing || validLines.length === 0}>
+                                {processing ? 'Saving…' : 'Save receipt'}
+                            </Button>
+                        </div>
+                    </div>
                 </form>
 
-                {/* ---------- Side column ---------- */}
-                <div className="space-y-6">
+                {/* ---------- Side column (extra bottom space so the fixed bar never covers it) ---------- */}
+                <div className="min-w-0 space-y-4 pb-24 sm:space-y-6 sm:pb-0">
                     {needsRestock.length > 0 && (
-                        <section className="rounded-lg border border-[#bccad6] bg-white p-5">
+                        <section className="rounded-lg border border-[#bccad6] bg-white p-4 sm:p-5">
                             <h3 className="text-sm font-semibold text-[#3a4157]">Needs restocking</h3>
-                            <p className="mt-0.5 text-xs text-[#667292]">Out of stock or at its reorder level. Click to add to the receipt.</p>
-                            <ul className="mt-3 space-y-2">
+                            <p className="mt-0.5 text-xs text-[#667292]">Out of stock or at its reorder level. Tap Add to put it on the receipt.</p>
+                            <ul className="mt-3 divide-y divide-slate-100">
                                 {needsRestock.slice(0, 8).map((v) => (
-                                    <li key={v.id} className="flex items-center justify-between gap-2 text-sm">
-                                        <span className="min-w-0 flex-1 truncate">{v.label}</span>
-                                        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS[v.status]}`}>{v.stock} left</span>
-                                        <button type="button" onClick={() => addSuggested(v)} disabled={usedIds.has(String(v.id))}
-                                            className="text-xs font-semibold text-[#667292] hover:underline disabled:opacity-40 disabled:no-underline">
+                                    <li key={v.id} className="flex items-center gap-2 py-2 text-sm">
+                                        <span className="min-w-0 flex-1 break-words">{v.label}</span>
+                                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${STATUS[v.status]}`}>{v.stock} left</span>
+                                        <button
+                                            type="button"
+                                            onClick={() => addSuggested(v)}
+                                            disabled={usedIds.has(String(v.id))}
+                                            className="min-h-10 shrink-0 rounded-md px-3 text-xs font-semibold text-[#667292] hover:bg-[#eef1f5] disabled:opacity-40 disabled:hover:bg-transparent sm:min-h-0 sm:px-1.5"
+                                        >
                                             {usedIds.has(String(v.id)) ? 'Added' : 'Add'}
                                         </button>
                                     </li>
@@ -377,7 +423,7 @@ export default function In({ variants = [], receipts = [] }) {
                         </section>
                     )}
 
-                    <section className="rounded-lg border border-[#bccad6] bg-white p-5">
+                    <section className="rounded-lg border border-[#bccad6] bg-white p-4 sm:p-5">
                         <h3 className="text-sm font-semibold text-[#3a4157]">Recent receipts</h3>
                         {receipts.length === 0 ? (
                             <p className="mt-3 text-sm text-[#667292]">Nothing received yet. Your first receipt will show up here.</p>
@@ -387,20 +433,20 @@ export default function In({ variants = [], receipts = [] }) {
                                     const units = r.items.reduce((s, i) => s + i.quantity, 0);
                                     return (
                                         <li key={r.id} className="rounded-md border border-[#bccad6] p-3">
-                                            <div className="flex items-center justify-between gap-2 text-sm">
-                                                <span className="font-medium">#{r.id}{r.supplier ? ` · ${r.supplier}` : ''}</span>
+                                            <div className="flex flex-wrap items-center justify-between gap-x-2 text-sm">
+                                                <span className="min-w-0 break-words font-medium">#{r.id}{r.supplier ? ` · ${r.supplier}` : ''}</span>
                                                 <span className="text-xs text-[#667292]">{formatDate(r.received_at)}</span>
                                             </div>
                                             <p className="mt-0.5 text-xs text-[#667292]">
                                                 {r.reference ? `Ref ${r.reference} · ` : ''}{units} units{r.user?.name ? ` · by ${r.user.name}` : ''}
                                             </p>
-                                            <ul className="mt-2 space-y-0.5 text-xs">
+                                            <ul className="mt-2 space-y-1 text-xs">
                                                 {r.items.map((i) => (
                                                     <li key={i.id} className="flex justify-between gap-2">
-                                                        <span className="truncate">
+                                                        <span className="min-w-0 break-words">
                                                             {i.variant?.brand?.item?.item_name} — {i.variant?.brand?.brand_name}
                                                         </span>
-                                                        <span className="font-medium text-emerald-700">+{i.quantity}</span>
+                                                        <span className="shrink-0 font-medium text-emerald-700">+{i.quantity}</span>
                                                     </li>
                                                 ))}
                                             </ul>

@@ -120,6 +120,82 @@ const thGroup = 'border-l border-slate-200 px-2 py-1.5 text-center text-[11px] f
 const td = 'px-2 py-1.5 text-sm';
 const groupStart = 'border-l border-slate-100';
 
+/** Phone layout of one variant: a compact grid instead of 14 columns. */
+function VariantCard({ r, showAmounts }) {
+    const hasIssues = r.issues.length > 0;
+    const cell = 'rounded-md bg-slate-50 px-2 py-1.5';
+    const lbl = 'text-[11px] text-slate-500';
+
+    return (
+        <li className={cx('rounded-lg border px-3 py-3', hasIssues ? 'border-red-200 bg-red-50/40' : 'border-slate-200 bg-white')}>
+            <p className="break-words text-sm font-medium text-slate-900">{r.variant_name}</p>
+
+            <dl className="mt-2 grid grid-cols-4 gap-1.5 text-center text-sm">
+                <div className={cell}><dt className={lbl}>Quote</dt><dd><Qty value={r.quoted_qty} against={r.final_qty} /></dd></div>
+                <div className={cell}><dt className={lbl}>PO</dt><dd><Qty value={r.po_qty} against={r.final_qty} /></dd></div>
+                <div className={cell}><dt className={lbl}>Final</dt><dd><Qty value={r.final_qty} strong /></dd></div>
+                <div className={cell}><dt className={lbl}>Delivered</dt><dd><Qty value={r.delivered} against={r.final_qty} strong /></dd></div>
+            </dl>
+
+            {showAmounts && (
+                <dl className="mt-2 space-y-1 text-xs">
+                    <div className="flex items-center justify-between">
+                        <dt className="text-slate-500">Unit price (Quote / PO / Final)</dt>
+                        <dd className="flex gap-2">
+                            <Money value={r.quoted_price} against={r.po_price} />
+                            <Money value={r.po_price} against={r.quoted_price} />
+                            <Money value={r.final_price} strong />
+                        </dd>
+                    </div>
+                    <div className="flex items-center justify-between">
+                        <dt className="text-slate-500">Line total (Quote / PO / Final)</dt>
+                        <dd className="flex gap-2">
+                            <Money value={r.quoted_total} against={r.po_total} />
+                            <Money value={r.po_total} against={r.quoted_total} />
+                            <Money value={r.final_total} strong />
+                        </dd>
+                    </div>
+                    <div className="flex items-center justify-between">
+                        <dt className="text-slate-500">Delivered total</dt>
+                        <dd><Money value={r.delivered_total} /></dd>
+                    </div>
+                </dl>
+            )}
+
+            {r.deliveries.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                    {r.deliveries.map((d, i) => (
+                        <span key={`${d.delivery_id}-${i}`} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                            {d.is_return && <Undo2 className="h-3 w-3 text-amber-600" />}
+                            {d.dr_number ? `DR ${d.dr_number}` : formatShort(d.delivered_at)}
+                            <b className={cx('tabular-nums', d.quantity < 0 ? 'text-amber-700' : 'text-emerald-700')}>
+                                {d.quantity > 0 ? `+${d.quantity}` : d.quantity}
+                            </b>
+                        </span>
+                    ))}
+                </div>
+            )}
+
+            <div className="mt-2">
+                {!hasIssues ? (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Matches
+                    </span>
+                ) : (
+                    <ul className="space-y-0.5 text-xs text-red-700">
+                        {r.issues.map((i) => (
+                            <li key={i} className="flex items-start gap-1">
+                                <XCircle className="mt-0.5 h-3 w-3 shrink-0" />
+                                <span>{i}</span>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
+        </li>
+    );
+}
+
 function LineTable({ rows, showAmounts }) {
     // item -> brand -> variants, plus item subtotals
     const grouped = useMemo(() => {
@@ -168,68 +244,121 @@ function LineTable({ rows, showAmounts }) {
     }
 
     return (
-        <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left">
-                <thead className="bg-slate-50">
-                    <tr className="border-b border-slate-200">
-                        <th rowSpan={2} className={cx(th, 'sticky left-0 z-10 bg-slate-50 align-bottom')}>
-                            Item · Brand · Variant
-                        </th>
-                        <th colSpan={4} className={thGroup}>Quantity</th>
-                        <th rowSpan={2} className={cx(th, groupStart, 'align-bottom')}>Delivered per DR</th>
-                        {showAmounts && <th colSpan={3} className={thGroup}>Unit price</th>}
-                        {showAmounts && <th colSpan={4} className={thGroup}>Line total</th>}
-                        <th rowSpan={2} className={cx(th, groupStart, 'align-bottom')}>Result</th>
-                    </tr>
-                    <tr className="border-b border-slate-200">
-                        <th className={cx(th, 'border-l border-slate-200 text-right')}>Quote</th>
-                        <th className={cx(th, 'text-right')}>PO</th>
-                        <th className={cx(th, 'text-right')}>Final</th>
-                        <th className={cx(th, 'text-right')}>Delivered</th>
+        <>
+            {/* Phones: grouped cards */}
+            <div className="space-y-4 p-3 md:hidden">
+                {grouped.map((g) => (
+                    <section key={g.item}>
+                        <p className="text-sm font-semibold text-slate-900">
+                            {g.item}
+                            <span className="ml-2 text-xs font-normal text-slate-500">
+                                {g.count} {g.count === 1 ? 'variant' : 'variants'}
+                            </span>
+                        </p>
                         {showAmounts && (
-                            <>
-                                <th className={cx(th, 'border-l border-slate-200 text-right')}>Quote</th>
-                                <th className={cx(th, 'text-right')}>PO</th>
-                                <th className={cx(th, 'text-right')}>Final</th>
-                                <th className={cx(th, 'border-l border-slate-200 text-right')}>Quote</th>
-                                <th className={cx(th, 'text-right')}>PO</th>
-                                <th className={cx(th, 'text-right')}>Final</th>
-                                <th className={cx(th, 'text-right')}>Delivered</th>
-                            </>
+                            <p className="mb-2 text-xs text-slate-600">
+                                Quote <b className="tabular-nums">{currency(g.totals.quoted)}</b> · PO{' '}
+                                <b className="tabular-nums">{currency(g.totals.po)}</b> · Delivered{' '}
+                                <b className="tabular-nums">{currency(g.totals.delivered)}</b>
+                            </p>
                         )}
-                    </tr>
-                </thead>
+                        {g.brands.map((b) => (
+                            <div key={b.brand} className="mt-2">
+                                <p className="mb-1 text-xs font-semibold text-slate-500">Brand · {b.brand}</p>
+                                <ul className="space-y-2">
+                                    {b.variants.map((r) => (
+                                        <VariantCard key={r.variant_id} r={r} showAmounts={showAmounts} />
+                                    ))}
+                                </ul>
+                            </div>
+                        ))}
+                    </section>
+                ))}
 
-                <tbody>
-                    {grouped.map((g) => (
-                        <ItemSection key={g.item} group={g} colCount={colCount} showAmounts={showAmounts} />
-                    ))}
-                </tbody>
+                {/* Grand totals */}
+                <div className="rounded-lg bg-slate-50 px-3 py-2.5 text-sm">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Total</p>
+                    <dl className="mt-1 grid grid-cols-4 gap-1.5 text-center">
+                        <div><dt className="text-[11px] text-slate-500">Quote</dt><dd className="font-semibold tabular-nums">{grand.quoted_qty}</dd></div>
+                        <div><dt className="text-[11px] text-slate-500">PO</dt><dd className="font-semibold tabular-nums">{grand.po_qty}</dd></div>
+                        <div><dt className="text-[11px] text-slate-500">Final</dt><dd className="font-semibold tabular-nums">{grand.final_qty}</dd></div>
+                        <div><dt className="text-[11px] text-slate-500">Delivered</dt><dd className="font-semibold tabular-nums">{grand.delivered}</dd></div>
+                    </dl>
+                    {showAmounts && (
+                        <dl className="mt-2 space-y-0.5 text-xs">
+                            <div className="flex justify-between"><dt className="text-slate-500">Quote</dt><dd className="font-semibold tabular-nums">{currency(grand.quoted_total)}</dd></div>
+                            <div className="flex justify-between"><dt className="text-slate-500">PO</dt><dd className="font-semibold tabular-nums">{currency(grand.po_total)}</dd></div>
+                            <div className="flex justify-between"><dt className="text-slate-500">Final</dt><dd className="font-semibold tabular-nums">{currency(grand.final_total)}</dd></div>
+                            <div className="flex justify-between"><dt className="text-slate-500">Delivered</dt><dd className="font-semibold tabular-nums">{currency(grand.delivered_total)}</dd></div>
+                        </dl>
+                    )}
+                </div>
+            </div>
 
-                <tfoot>
-                    <tr className="border-t-2 border-slate-200 bg-slate-50 text-sm font-semibold text-slate-900">
-                        <td className="sticky left-0 z-10 bg-slate-50 px-2 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
-                            Total
-                        </td>
-                        <td className={cx(td, groupStart, 'text-right tabular-nums')}>{grand.quoted_qty}</td>
-                        <td className={cx(td, 'text-right tabular-nums')}>{grand.po_qty}</td>
-                        <td className={cx(td, 'text-right tabular-nums')}>{grand.final_qty}</td>
-                        <td className={cx(td, 'text-right tabular-nums')}>{grand.delivered}</td>
-                        <td className={cx(td, groupStart)} />
-                        {showAmounts && (
-                            <>
-                                <td className={cx(td, groupStart)} colSpan={3} />
-                                <td className={cx(td, groupStart, 'text-right tabular-nums')}>{currency(grand.quoted_total)}</td>
-                                <td className={cx(td, 'text-right tabular-nums')}>{currency(grand.po_total)}</td>
-                                <td className={cx(td, 'text-right tabular-nums')}>{currency(grand.final_total)}</td>
-                                <td className={cx(td, 'text-right tabular-nums')}>{currency(grand.delivered_total)}</td>
-                            </>
-                        )}
-                        <td className={cx(td, groupStart)} />
-                    </tr>
-                </tfoot>
-            </table>
-        </div>
+            {/* md and up: the full comparison table */}
+            <div className="hidden overflow-x-auto md:block">
+                <table className="w-full border-collapse text-left">
+                    <thead className="bg-slate-50">
+                        <tr className="border-b border-slate-200">
+                            <th rowSpan={2} className={cx(th, 'sticky left-0 z-10 bg-slate-50 align-bottom')}>
+                                Item · Brand · Variant
+                            </th>
+                            <th colSpan={4} className={thGroup}>Quantity</th>
+                            <th rowSpan={2} className={cx(th, groupStart, 'align-bottom')}>Delivered per DR</th>
+                            {showAmounts && <th colSpan={3} className={thGroup}>Unit price</th>}
+                            {showAmounts && <th colSpan={4} className={thGroup}>Line total</th>}
+                            <th rowSpan={2} className={cx(th, groupStart, 'align-bottom')}>Result</th>
+                        </tr>
+                        <tr className="border-b border-slate-200">
+                            <th className={cx(th, 'border-l border-slate-200 text-right')}>Quote</th>
+                            <th className={cx(th, 'text-right')}>PO</th>
+                            <th className={cx(th, 'text-right')}>Final</th>
+                            <th className={cx(th, 'text-right')}>Delivered</th>
+                            {showAmounts && (
+                                <>
+                                    <th className={cx(th, 'border-l border-slate-200 text-right')}>Quote</th>
+                                    <th className={cx(th, 'text-right')}>PO</th>
+                                    <th className={cx(th, 'text-right')}>Final</th>
+                                    <th className={cx(th, 'border-l border-slate-200 text-right')}>Quote</th>
+                                    <th className={cx(th, 'text-right')}>PO</th>
+                                    <th className={cx(th, 'text-right')}>Final</th>
+                                    <th className={cx(th, 'text-right')}>Delivered</th>
+                                </>
+                            )}
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        {grouped.map((g) => (
+                            <ItemSection key={g.item} group={g} colCount={colCount} showAmounts={showAmounts} />
+                        ))}
+                    </tbody>
+
+                    <tfoot>
+                        <tr className="border-t-2 border-slate-200 bg-slate-50 text-sm font-semibold text-slate-900">
+                            <td className="sticky left-0 z-10 bg-slate-50 px-2 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
+                                Total
+                            </td>
+                            <td className={cx(td, groupStart, 'text-right tabular-nums')}>{grand.quoted_qty}</td>
+                            <td className={cx(td, 'text-right tabular-nums')}>{grand.po_qty}</td>
+                            <td className={cx(td, 'text-right tabular-nums')}>{grand.final_qty}</td>
+                            <td className={cx(td, 'text-right tabular-nums')}>{grand.delivered}</td>
+                            <td className={cx(td, groupStart)} />
+                            {showAmounts && (
+                                <>
+                                    <td className={cx(td, groupStart)} colSpan={3} />
+                                    <td className={cx(td, groupStart, 'text-right tabular-nums')}>{currency(grand.quoted_total)}</td>
+                                    <td className={cx(td, 'text-right tabular-nums')}>{currency(grand.po_total)}</td>
+                                    <td className={cx(td, 'text-right tabular-nums')}>{currency(grand.final_total)}</td>
+                                    <td className={cx(td, 'text-right tabular-nums')}>{currency(grand.delivered_total)}</td>
+                                </>
+                            )}
+                            <td className={cx(td, groupStart)} />
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </>
     );
 }
 
@@ -373,9 +502,9 @@ export default function CrossCheck({ transaction, po, rows, deliveries, checks, 
             <Head title={`Cross-check · ${transaction.name}`} />
 
             <PageCard>
-            <div className="space-y-5 p-5">
-                <Link href={route('transactions.index')}>
-                    <Button variant="outline">
+            <div className="space-y-4 p-3 sm:space-y-5 sm:p-5">
+                <Link href={route('transactions.index')} className="inline-block">
+                    <Button variant="outline" className="min-h-11">
                         <ArrowLeft className="h-4 w-4" /> Transactions
                     </Button>
                 </Link>
@@ -413,7 +542,7 @@ export default function CrossCheck({ transaction, po, rows, deliveries, checks, 
                         </div>
                         <div className="bg-white px-3 py-2">
                             <dt className="text-xs text-slate-500">Client purchase order</dt>
-                            <dd className="font-medium text-slate-900">
+                            <dd className="break-words font-medium text-slate-900">
                                 {po ? `${po.cpo_number} · ${po.client_po_number}` : '—'}
                             </dd>
                             {po?.client_po_date && <dd className="text-xs text-slate-500">dated {po.client_po_date}</dd>}
@@ -432,18 +561,28 @@ export default function CrossCheck({ transaction, po, rows, deliveries, checks, 
                 </div>
 
                 {/* ---------- 2. Checklist + breakdown ---------- */}
-                <div className="grid gap-5">
+                <div className="grid gap-4 sm:gap-5">
                     <Card title="Checklist" icon={ListChecks} subtitle={allGood ? 'All checks passed' : `${failed} check(s) need a look`}>
                         <ul className="divide-y divide-slate-100">
                             {checks.map((c) => (
-                                <li key={c.label} className="flex items-center gap-2 px-4 py-1 text-xs">
+                                <li
+                                    key={c.label}
+                                    className="flex flex-wrap items-start gap-x-2 gap-y-0.5 px-4 py-2 text-xs sm:flex-nowrap sm:items-center sm:py-1"
+                                >
                                     {c.ok ? (
                                         <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
                                     ) : (
                                         <XCircle className="h-3.5 w-3.5 shrink-0 text-red-600" />
                                     )}
-                                    <span className="min-w-0 flex-1 truncate font-medium text-slate-900">{c.label}</span>
-                                    <span className={cx('shrink-0 truncate', c.ok ? 'text-slate-500' : 'text-red-600')}>{c.detail}</span>
+                                    <span className="min-w-0 flex-1 break-words font-medium text-slate-900 sm:truncate">{c.label}</span>
+                                    <span
+                                        className={cx(
+                                            'w-full break-words pl-5 sm:w-auto sm:shrink-0 sm:truncate sm:pl-0',
+                                            c.ok ? 'text-slate-500' : 'text-red-600',
+                                        )}
+                                    >
+                                        {c.detail}
+                                    </span>
                                 </li>
                             ))}
                         </ul>
@@ -534,12 +673,13 @@ export default function CrossCheck({ transaction, po, rows, deliveries, checks, 
                                                     href={d.file_url}
                                                     target="_blank"
                                                     rel="noreferrer"
-                                                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                                    className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 sm:min-h-0 sm:w-auto"
                                                 >
-                                                    <FileText className="h-3.5 w-3.5" /> {d.dr_file_name || 'Open DR'}
+                                                    <FileText className="h-3.5 w-3.5 shrink-0" />
+                                                    <span className="truncate">{d.dr_file_name || 'Open DR'}</span>
                                                 </a>
                                             ) : (
-                                                <span className="inline-flex items-center gap-1 text-xs font-medium text-red-600">
+                                                <span className="inline-flex min-h-10 items-center justify-center gap-1 text-xs font-medium text-red-600 sm:min-h-0">
                                                     <XCircle className="h-3.5 w-3.5" /> No DR file uploaded
                                                 </span>
                                             ))}
@@ -549,8 +689,8 @@ export default function CrossCheck({ transaction, po, rows, deliveries, checks, 
 
                                     <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-100 text-xs text-slate-600">
                                         {d.lines.map((l, i) => (
-                                            <li key={i} className="flex items-center justify-between gap-3 px-3 py-1">
-                                                <span className="min-w-0 truncate">
+                                            <li key={i} className="flex items-center justify-between gap-3 px-3 py-1.5">
+                                                <span className="min-w-0 break-words">
                                                     <span className="font-medium text-slate-800">{l.item_name}</span>
                                                     {l.brand_name && ` · ${l.brand_name}`}
                                                     {l.variant_name && l.variant_name !== '—' && ` · ${l.variant_name}`}
@@ -570,18 +710,18 @@ export default function CrossCheck({ transaction, po, rows, deliveries, checks, 
                                     {/* Inline preview for image / PDF DRs */}
                                     {d.has_file && /\.(pdf|png|jpe?g|webp)$/i.test(d.dr_file_name ?? '') && (
                                         <details className="mt-2">
-                                            <summary className="cursor-pointer text-xs font-medium text-[#667292]">Preview DR</summary>
+                                            <summary className="cursor-pointer py-1 text-xs font-medium text-[#667292]">Preview DR</summary>
                                             {/\.pdf$/i.test(d.dr_file_name) ? (
                                                 <iframe
                                                     title={`DR ${d.dr_number ?? d.id}`}
                                                     src={d.file_url}
-                                                    className="mt-2 h-[480px] w-full rounded-md border border-slate-200"
+                                                    className="mt-2 h-[60vh] w-full rounded-md border border-slate-200 sm:h-[480px]"
                                                 />
                                             ) : (
                                                 <img
                                                     src={d.file_url}
                                                     alt={`DR ${d.dr_number ?? d.id}`}
-                                                    className="mt-2 max-h-[480px] rounded-md border border-slate-200"
+                                                    className="mt-2 max-h-[60vh] max-w-full rounded-md border border-slate-200 sm:max-h-[480px]"
                                                 />
                                             )}
                                         </details>

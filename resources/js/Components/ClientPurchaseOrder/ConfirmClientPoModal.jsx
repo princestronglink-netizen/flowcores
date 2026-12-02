@@ -5,6 +5,9 @@ import { Button } from '@/Components/ui/Button';
 import { Check } from 'lucide-react';
 import { Banner, Field, input } from '@/Components/ui/kit';
 
+// 16px text on phones stops iOS from zooming into a field when it is focused.
+const mobileText = ' !text-base sm:!text-sm min-h-11 sm:min-h-0';
+
 /**
  * Confirm a draft client PO. The client's PO number and PO date are required.
  * `cpo` = the client PO to confirm, or null when closed.
@@ -44,7 +47,7 @@ export default function ConfirmClientPoModal({ cpo, onClose }) {
     return (
         <Modal show={Boolean(cpo)} onClose={processing ? () => {} : onClose} maxWidth="md">
             {cpo && (
-                <form onSubmit={submit} noValidate className="p-6">
+                <form onSubmit={submit} noValidate className="max-h-[92dvh] overflow-y-auto overscroll-contain p-4 sm:p-6">
                     <h2 className="text-base font-semibold">Confirm {cpo.cpo_number}</h2>
                     <p className="mt-1 text-sm text-muted-foreground">
                         Enter the details from the purchase order your client sent. Once confirmed, it can't be edited.
@@ -64,7 +67,7 @@ export default function ConfirmClientPoModal({ cpo, onClose }) {
                                     setData('client_po_number', e.target.value);
                                     clearErrors('client_po_number', 'status');
                                 }}
-                                className={input(errors.client_po_number)}
+                                className={input(errors.client_po_number) + mobileText}
                             />
                         </Field>
 
@@ -77,16 +80,17 @@ export default function ConfirmClientPoModal({ cpo, onClose }) {
                                     setData('client_po_date', e.target.value);
                                     clearErrors('client_po_date', 'status');
                                 }}
-                                className={input(errors.client_po_date)}
+                                className={input(errors.client_po_date) + mobileText}
                             />
                         </Field>
                     </div>
 
-                    <div className="mt-6 flex justify-end gap-2">
-                        <Button type="button" variant="outline" onClick={onClose} disabled={processing}>
+                    {/* Stacked, full-width buttons on phones (primary action on top) */}
+                    <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                        <Button type="button" variant="outline" onClick={onClose} disabled={processing} className="min-h-11 w-full sm:w-auto">
                             Cancel
                         </Button>
-                        <Button type="submit" variant="brand" disabled={processing || !ready}>
+                        <Button type="submit" variant="brand" disabled={processing || !ready} className="min-h-11 w-full sm:w-auto">
                             <Check className="size-3.5" /> {processing ? 'Confirming…' : 'Confirm'}
                         </Button>
                     </div>

@@ -50,6 +50,7 @@ class Transaction extends Model
         'markup_percent'   => 'float',
         'vat_percent'      => 'float',
         'stage_entered_at' => 'datetime',
+        'billed_on'        => 'date:Y-m-d',
     ];
 
     // `total` is the grand total (subtotal + markup + VAT). The rest feed the breakdown in the UI.
@@ -96,6 +97,20 @@ class Transaction extends Model
     public function deliveries(): HasMany
     {
         return $this->hasMany(Delivery::class);
+    }
+
+    /* ------------------------------- Billing ------------------------------- */
+    // The billing columns are deliberately NOT in $fillable: only TransactionBillingController sets them.
+
+    /** Who marked it as billed. (Not named billedBy: that would overwrite the billed_by column in JSON.) */
+    public function biller(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'billed_by');
+    }
+
+    public function isBilled(): bool
+    {
+        return $this->billed_on !== null;
     }
 
     /* ------------------------------- Stages -------------------------------- */

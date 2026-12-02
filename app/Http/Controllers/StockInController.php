@@ -9,6 +9,7 @@ use App\Models\StockReceipt;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use App\Services\Notifier;
 use Inertia\Inertia;
 
 /**
@@ -86,10 +87,12 @@ class StockInController extends Controller
             [
                 'supplier'  => $receipt->supplier,
                 'reference' => $receipt->reference,
-                'lines'     => $lines->all(), // variant_id => quantity
+                'lines'     => $lines->all(),
             ],
             "Receipt #{$receipt->id}",
         );
+
+        Notifier::stockIn($receipt->id, (int) $units, $lines->count());
 
         return back()->with('stock', "Receipt #{$receipt->id} saved: {$units} unit(s) added to stock across {$lines->count()} item(s).");
     }

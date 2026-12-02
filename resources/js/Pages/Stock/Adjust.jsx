@@ -61,6 +61,9 @@ const emptyLine = (variantId = '') => ({ item_variant_id: variantId, quantity: '
 
 const when = (v) => new Date(v).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
+// 16px text + 44px height on phones: no iOS zoom, easy to tap.
+const mobileText = ' !text-base sm:!text-sm min-h-11 sm:min-h-0';
+
 export default function Adjust({ variants = [], recent = [], preselect = null }) {
     const { flash } = usePage().props;
     const [toast, setToast] = useState(null);
@@ -155,6 +158,24 @@ export default function Adjust({ variants = [], recent = [], preselect = null })
 
     const signed = (n) => (n > 0 ? `+${n}` : String(n));
 
+    const submitLabel =
+        totalUnits > 0
+            ? `${isIn ? 'Add' : 'Remove'} ${totalUnits} ${totalUnits === 1 ? 'unit' : 'units'}`
+            : isIn
+              ? 'Add stock'
+              : 'Remove stock';
+
+    /** "In stock: 12 → 15 after adding" line shared by both modes. */
+    const stockLine = (variant, qty, over) => (
+        <p className={cx('mt-1 text-xs', over ? 'font-medium text-red-600' : 'text-slate-500')}>
+            {over
+                ? `Only ${variant.stock} in stock.`
+                : qty > 0
+                  ? `In stock: ${variant.stock} → ${isIn ? variant.stock + qty : variant.stock - qty} after ${isIn ? 'adding' : 'removing'}`
+                  : `In stock: ${variant.stock}`}
+        </p>
+    );
+
     return (
         <AuthenticatedLayout
             header={
@@ -170,9 +191,9 @@ export default function Adjust({ variants = [], recent = [], preselect = null })
         >
             <Head title="Adjust Stock" />
 
-            <form onSubmit={submit} noValidate className="mx-auto w-full max-w-[1680px] p-4 sm:p-6">
-                <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
-                    <div className="min-w-0 space-y-5">
+            <form onSubmit={submit} noValidate className="mx-auto w-full max-w-[1680px] p-3 pb-28 sm:p-6 xl:pb-6">
+                <div className="grid items-start gap-4 sm:gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+                    <div className="min-w-0 space-y-4 sm:space-y-5">
                         {/* 1. Add or remove */}
                         <Panel title="1 · What do you want to do?" description="Add stock or remove stock." icon={SlidersHorizontal}>
                             <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Action">
@@ -187,11 +208,11 @@ export default function Adjust({ variants = [], recent = [], preselect = null })
                                             aria-checked={active}
                                             onClick={() => pickDirection(d.value)}
                                             className={cx(
-                                                'flex items-start gap-3 rounded-lg border p-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#667292]/40',
+                                                'flex min-h-16 items-start gap-3 rounded-lg border p-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#667292]/40',
                                                 active ? d.active : 'border-slate-200 hover:bg-slate-50',
                                             )}
                                         >
-                                            <Icon className={cx('size-5', active ? d.iconActive : 'text-slate-400')} />
+                                            <Icon className={cx('size-5 shrink-0', active ? d.iconActive : 'text-slate-400')} />
                                             <span>
                                                 <span className="block text-sm font-medium text-slate-900">{d.label}</span>
                                                 <span className="mt-0.5 block text-xs text-slate-500">{d.hint}</span>
@@ -202,9 +223,9 @@ export default function Adjust({ variants = [], recent = [], preselect = null })
                             </div>
                         </Panel>
 
-                        {/* 2. Reason */}
+                        {/* 2. Reason: 2 columns on phones so it doesn't become a long scroll */}
                         <Panel title="2 · Why?" description="This is saved with every line in the stock ledger.">
-                            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" role="radiogroup" aria-label="Reason">
+                            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4" role="radiogroup" aria-label="Reason">
                                 {reasonsFor(data.direction).map((r) => {
                                     const Icon = REASON_ICONS[r.value] ?? MoreHorizontal;
                                     const active = data.reason === r.value;
@@ -216,7 +237,7 @@ export default function Adjust({ variants = [], recent = [], preselect = null })
                                             aria-checked={active}
                                             onClick={() => setData('reason', r.value)}
                                             className={cx(
-                                                'flex flex-col items-start gap-2 rounded-lg border p-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#667292]/40',
+                                                'flex min-h-11 flex-col items-start gap-1.5 rounded-lg border p-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#667292]/40 sm:gap-2',
                                                 active ? 'border-[#667292] bg-slate-50 ring-1 ring-[#667292]' : 'border-slate-200 hover:bg-slate-50',
                                             )}
                                         >
@@ -245,47 +266,47 @@ export default function Adjust({ variants = [], recent = [], preselect = null })
                                     if (!variant) return null;
                                     const lineError = errors[`items.${index}.item_variant_id`] || errors[`items.${index}.quantity`];
                                     return (
-                                        <div key={index} className="grid grid-cols-1 gap-3 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_140px] sm:items-start">
+                                        <div key={index} className="grid grid-cols-1 gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_140px] sm:items-start sm:px-5">
                                             <div>
-                                                <p className="text-sm font-medium text-slate-900">{variant.label}</p>
-                                                <p className={cx('mt-1 text-xs', over ? 'font-medium text-red-600' : 'text-slate-500')}>
-                                                    {over
-                                                        ? `Only ${variant.stock} in stock.`
-                                                        : qty > 0
-                                                          ? `In stock: ${variant.stock} → ${isIn ? variant.stock + qty : variant.stock - qty} after ${isIn ? 'adding' : 'removing'}`
-                                                          : `In stock: ${variant.stock}`}
-                                                </p>
+                                                <p className="break-words text-sm font-medium text-slate-900">{variant.label}</p>
+                                                {stockLine(variant, qty, over)}
                                                 {lineError && <p className="mt-1 text-xs text-red-600">{lineError}</p>}
                                             </div>
                                             <div>
-                                                <input
-                                                    type="number"
-                                                    min={1}
-                                                    max={!isIn ? variant.stock : undefined}
-                                                    step={1}
-                                                    placeholder="Qty"
-                                                    aria-label={isIn ? 'Quantity to add' : 'Quantity to remove'}
-                                                    autoFocus
-                                                    value={row.quantity}
-                                                    onChange={(e) => setLine(index, { quantity: e.target.value })}
-                                                    className={cx(input(over), 'text-right')}
-                                                />
-                                                {!isIn && variant.stock > 0 && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setLine(index, { quantity: variant.stock })}
-                                                        className="mt-1 text-xs font-medium text-[#667292] hover:underline"
-                                                    >
-                                                        All ({variant.stock})
-                                                    </button>
-                                                )}
+                                                <div className="flex items-center gap-2 sm:block">
+                                                    <input
+                                                        type="number"
+                                                        inputMode="numeric"
+                                                        min={1}
+                                                        max={!isIn ? variant.stock : undefined}
+                                                        step={1}
+                                                        placeholder="Qty"
+                                                        aria-label={isIn ? 'Quantity to add' : 'Quantity to remove'}
+                                                        autoFocus
+                                                        value={row.quantity}
+                                                        onChange={(e) => setLine(index, { quantity: e.target.value })}
+                                                        className={cx(input(over), 'text-right') + mobileText}
+                                                    />
+                                                    {!isIn && variant.stock > 0 && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setLine(index, { quantity: variant.stock })}
+                                                            className="min-h-11 shrink-0 rounded-md px-3 text-xs font-medium text-[#667292] hover:bg-slate-50 sm:mt-1 sm:min-h-0 sm:px-0 sm:hover:bg-transparent sm:hover:underline"
+                                                        >
+                                                            All ({variant.stock})
+                                                        </button>
+                                                    )}
+                                                </div>
                                             </div>
                                         </div>
                                     );
                                 })}
 
-                                <div className="border-t border-slate-100 px-5 py-3">
-                                    <Link href={route('stock-adjust.index')} className="text-xs font-medium text-[#667292] hover:underline">
+                                <div className="border-t border-slate-100 px-4 py-1 sm:px-5 sm:py-3">
+                                    <Link
+                                        href={route('stock-adjust.index')}
+                                        className="inline-flex min-h-11 items-center text-xs font-medium text-[#667292] hover:underline sm:min-h-0"
+                                    >
                                         Adjust several items instead
                                     </Link>
                                 </div>
@@ -296,7 +317,7 @@ export default function Adjust({ variants = [], recent = [], preselect = null })
                                 description="You can adjust several items in one go."
                                 bodyClass="p-0"
                                 actions={
-                                    <Button type="button" variant="outline" onClick={addLine}>
+                                    <Button type="button" variant="outline" onClick={addLine} className="min-h-11 sm:min-h-0">
                                         <Plus />
                                         Add item
                                     </Button>
@@ -314,12 +335,16 @@ export default function Adjust({ variants = [], recent = [], preselect = null })
                                     <span />
                                 </div>
 
-                                <ul className="divide-y divide-slate-100">
+                                <ul className="divide-y divide-slate-100 border-t border-slate-100 sm:border-t-0">
                                     {lines.map(({ row, variant, qty, over }, index) => {
                                         const lineError = errors[`items.${index}.item_variant_id`] || errors[`items.${index}.quantity`];
                                         return (
-                                            <li key={index} className="grid grid-cols-1 gap-3 px-5 py-3.5 sm:grid-cols-[minmax(0,1fr)_140px_32px] sm:items-start">
-                                                <div>
+                                            // Phones: item on its own row, then Qty (+ "All") and remove. sm+: one row.
+                                            <li
+                                                key={index}
+                                                className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_140px_32px] sm:items-start sm:px-5"
+                                            >
+                                                <div className="col-span-2 sm:col-span-1">
                                                     <SearchSelect
                                                         ariaLabel="Item"
                                                         options={optionsFor(row.item_variant_id)}
@@ -328,23 +353,16 @@ export default function Adjust({ variants = [], recent = [], preselect = null })
                                                         placeholder="Select an item"
                                                         searchPlaceholder="Type item, brand or size"
                                                         emptyText="No items found"
-                                                        inputClassName={input(lineError && !row.item_variant_id)}
+                                                        inputClassName={input(lineError && !row.item_variant_id) + mobileText}
                                                     />
-                                                    {variant && (
-                                                        <p className={cx('mt-1 text-xs', over ? 'font-medium text-red-600' : 'text-slate-500')}>
-                                                            {over
-                                                                ? `Only ${variant.stock} in stock.`
-                                                                : qty > 0
-                                                                  ? `In stock: ${variant.stock} → ${isIn ? variant.stock + qty : variant.stock - qty} after ${isIn ? 'adding' : 'removing'}`
-                                                                  : `In stock: ${variant.stock}`}
-                                                        </p>
-                                                    )}
+                                                    {variant && stockLine(variant, qty, over)}
                                                     {lineError && <p className="mt-1 text-xs text-red-600">{lineError}</p>}
                                                 </div>
 
-                                                <div>
+                                                <div className="flex items-center gap-2 sm:block">
                                                     <input
                                                         type="number"
+                                                        inputMode="numeric"
                                                         min={1}
                                                         max={!isIn ? variant?.stock : undefined}
                                                         step={1}
@@ -353,26 +371,33 @@ export default function Adjust({ variants = [], recent = [], preselect = null })
                                                         disabled={!variant}
                                                         value={row.quantity}
                                                         onChange={(e) => setLine(index, { quantity: e.target.value })}
-                                                        className={cx(input(over), 'text-right')}
+                                                        className={cx(input(over), 'text-right') + mobileText}
                                                     />
                                                     {variant && !isIn && (
                                                         <button
                                                             type="button"
                                                             onClick={() => setLine(index, { quantity: variant.stock })}
-                                                            className="mt-1 text-xs font-medium text-[#667292] hover:underline"
+                                                            className="min-h-11 shrink-0 rounded-md px-3 text-xs font-medium text-[#667292] hover:bg-slate-50 sm:mt-1 sm:min-h-0 sm:px-0 sm:hover:bg-transparent sm:hover:underline"
                                                         >
                                                             All ({variant.stock})
                                                         </button>
                                                     )}
                                                 </div>
 
-                                                <div className="flex justify-end sm:h-9 sm:items-center">
+                                                <div className="flex items-center justify-end sm:h-9">
                                                     {items.length > 1 && <IconButton icon={Trash2} label="Remove line" danger onClick={() => removeLine(index)} />}
                                                 </div>
                                             </li>
                                         );
                                     })}
                                 </ul>
+
+                                <div className="border-t border-slate-100 p-3 sm:hidden">
+                                    <Button type="button" variant="outline" onClick={addLine} className="min-h-11 w-full border-dashed">
+                                        <Plus />
+                                        Add another item
+                                    </Button>
+                                </div>
                             </Panel>
                         )}
 
@@ -383,10 +408,10 @@ export default function Adjust({ variants = [], recent = [], preselect = null })
                                     id="stock_adjust_note"
                                     type="text"
                                     maxLength={255}
-                                    placeholder="e.g. Cycle count, aisle 3 · or warehouse audit"
+                                    placeholder="e.g. Cycle count, aisle 3"
                                     value={data.note}
                                     onChange={(e) => setData('note', e.target.value)}
-                                    className={input(errors.note)}
+                                    className={input(errors.note) + mobileText}
                                 />
                             </Field>
                         </Panel>
@@ -400,10 +425,10 @@ export default function Adjust({ variants = [], recent = [], preselect = null })
                                     {recent.map((m) => {
                                         const change = Number(m.stock_after) - Number(m.stock_before);
                                         return (
-                                            <li key={m.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 text-sm">
+                                            <li key={m.id} className="flex items-start justify-between gap-3 py-2.5 text-sm">
                                                 <div className="min-w-0 flex-1">
-                                                    <p className="truncate font-medium text-slate-900">{variantName(m)}</p>
-                                                    <p className="text-xs text-slate-500">
+                                                    <p className="break-words font-medium text-slate-900">{variantName(m)}</p>
+                                                    <p className="break-words text-xs text-slate-500">
                                                         {reasonLabel(m.reason)}
                                                         {m.note ? ` · ${m.note}` : ''}
                                                         {m.user?.name ? ` · by ${m.user.name}` : ''} · {when(m.created_at)}
@@ -411,7 +436,7 @@ export default function Adjust({ variants = [], recent = [], preselect = null })
                                                 </div>
                                                 <span
                                                     className={cx(
-                                                        'rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset',
+                                                        'shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset',
                                                         change >= 0
                                                             ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
                                                             : 'bg-red-50 text-red-700 ring-red-200',
@@ -427,7 +452,7 @@ export default function Adjust({ variants = [], recent = [], preselect = null })
                         </Panel>
                     </div>
 
-                    {/* Sticky summary */}
+                    {/* Summary: sticky side panel on xl. Below xl it shows under the form and the fixed bar handles Save. */}
                     <aside className="xl:sticky xl:top-20">
                         <Panel title="Summary" description="Check this, then confirm.">
                             <dl className="space-y-3">
@@ -439,13 +464,9 @@ export default function Adjust({ variants = [], recent = [], preselect = null })
 
                             {hint && <Banner tone="warning" className="mt-4">{hint}</Banner>}
 
-                            <div className="mt-5">
+                            <div className="mt-5 hidden xl:block">
                                 <Button type="submit" variant="brand" className="w-full" disabled={processing || !canSubmit}>
-                                    {totalUnits > 0
-                                        ? `${isIn ? 'Add' : 'Remove'} ${totalUnits} ${totalUnits === 1 ? 'unit' : 'units'}`
-                                        : isIn
-                                          ? 'Add stock'
-                                          : 'Remove stock'}
+                                    {submitLabel}
                                 </Button>
                             </div>
                             <p className="mt-3 text-xs text-slate-500">
@@ -453,6 +474,26 @@ export default function Adjust({ variants = [], recent = [], preselect = null })
                             </p>
                         </Panel>
                     </aside>
+                </div>
+
+                {/* Phones/tablets: the action is always within thumb reach */}
+                <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(15,23,42,0.06)] backdrop-blur xl:hidden">
+                    <div className="mx-auto flex max-w-[1680px] items-center gap-3">
+                        <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs text-slate-500">
+                                {direction?.label} · {reason?.label}
+                            </p>
+                            <p className="truncate text-sm font-semibold tabular-nums text-slate-900">
+                                {validLines.length} {validLines.length === 1 ? 'item' : 'items'} · {totalUnits} units
+                            </p>
+                        </div>
+                        <Button type="submit" variant="brand" className="min-h-11 shrink-0 px-5" disabled={processing || !canSubmit}>
+                            {submitLabel}
+                        </Button>
+                    </div>
+                    {hint && (
+                        <p role="status" className="mt-1.5 text-xs text-amber-700">{hint}</p>
+                    )}
                 </div>
             </form>
 

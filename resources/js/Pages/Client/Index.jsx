@@ -38,7 +38,11 @@ export default function Index({ clients: paginator, filters: initialFilters, has
                 toolbar={
                     canCreate ? (
                         <PageToolbar>
-                            <Button variant="brand" onClick={() => setModal({ open: true, client: null })}>
+                            <Button
+                                variant="brand"
+                                className="min-h-11 w-full sm:w-auto"
+                                onClick={() => setModal({ open: true, client: null })}
+                            >
                                 <Plus />
                                 New Client
                             </Button>
@@ -46,7 +50,7 @@ export default function Index({ clients: paginator, filters: initialFilters, has
                     ) : undefined
                 }
             >
-                <div className="p-5">
+                <div className="p-3 sm:p-5">
                     {!noData && (
                         <FilterBar>
                             <SearchBox

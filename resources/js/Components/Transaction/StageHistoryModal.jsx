@@ -13,15 +13,15 @@ export default function StageHistoryModal({ transaction, stages = [], onClose })
     return (
         <Modal show={Boolean(transaction)} onClose={onClose} maxWidth="2xl">
             {transaction && (
-                <div className="flex max-h-[88vh] flex-col bg-[#fbfcfe]">
+                <div className="flex max-h-[92dvh] flex-col bg-[#fbfcfe] sm:max-h-[88vh]">
                     {/* Header */}
-                    <div className="flex items-start justify-between gap-4 border-b border-[#dbe4ef] bg-white px-6 py-5">
-                        <div className="flex min-w-0 items-center gap-3.5">
-                            <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#eef3fa] text-[#1b4a7d]">
+                    <div className="flex items-start justify-between gap-3 border-b border-[#dbe4ef] bg-white px-4 py-4 sm:gap-4 sm:px-6 sm:py-5">
+                        <div className="flex min-w-0 items-center gap-3 sm:gap-3.5">
+                            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#eef3fa] text-[#1b4a7d] sm:size-11">
                                 <History className="size-5" />
                             </span>
                             <div className="min-w-0">
-                                <h2 className="text-lg font-bold text-[#12306b]">Stage history</h2>
+                                <h2 className="text-base font-bold text-[#12306b] sm:text-lg">Stage history</h2>
                                 <p className="truncate text-sm text-[#6b84a8]">{transaction.name}</p>
                             </div>
                         </div>
@@ -29,14 +29,14 @@ export default function StageHistoryModal({ transaction, stages = [], onClose })
                             type="button"
                             onClick={onClose}
                             aria-label="Close"
-                            className="rounded-lg p-1.5 text-[#6b84a8] transition hover:bg-[#eef3fa] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b4a7d]/40"
+                            className="-mr-1 shrink-0 rounded-lg p-2.5 text-[#6b84a8] transition hover:bg-[#eef3fa] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b4a7d]/40"
                         >
                             <X className="size-5" />
                         </button>
                     </div>
 
                     {/* Body */}
-                    <div className="flex-1 overflow-y-auto px-6 py-5">
+                    <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">
                         {hasHistory ? (
                             <StageHistory history={transaction.stage_history} stages={stages} showTitle={false} />
                         ) : (
@@ -45,8 +45,8 @@ export default function StageHistoryModal({ transaction, stages = [], onClose })
                     </div>
 
                     {/* Footer */}
-                    <div className="flex justify-end border-t border-[#dbe4ef] bg-white px-6 py-3">
-                        <Button type="button" variant="brand" onClick={onClose}>
+                    <div className="border-t border-[#dbe4ef] bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex sm:justify-end sm:px-6">
+                        <Button type="button" variant="brand" onClick={onClose} className="min-h-11 w-full sm:w-auto">
                             Close
                         </Button>
                     </div>

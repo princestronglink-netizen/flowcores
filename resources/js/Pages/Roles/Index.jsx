@@ -28,6 +28,10 @@ import {
 const sameSet = (a = [], b = []) =>
     a.length === b.length && [...a].sort().join('|') === [...b].sort().join('|');
 
+// 16px text + 44px height on phones: no iOS zoom, easy to tap.
+const textInput =
+    'h-11 rounded-md border border-slate-300 bg-white px-3 text-base focus:border-[#667292] focus:outline-none focus:ring-2 focus:ring-[#8d9db6]/40 sm:h-9 sm:text-sm';
+
 /**
  * Permission groups. A permission such as "item.edit" belongs to the group
  * whose `prefixes` contains "item". Anything unknown falls into "Other".
@@ -84,7 +88,7 @@ function PermissionRow({ title, code, step, checked, onChange }) {
                 aria-checked={checked}
                 onClick={onChange}
                 title={code}
-                className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 focus:outline-none focus-visible:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#8d9db6]"
+                className="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 focus:outline-none focus-visible:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#8d9db6] sm:min-h-0"
             >
                 <span className="flex min-w-0 items-center gap-2.5">
                     {step != null && (
@@ -92,7 +96,8 @@ function PermissionRow({ title, code, step, checked, onChange }) {
                             {step}
                         </span>
                     )}
-                    <span className={cx('truncate text-sm', checked ? 'font-medium text-slate-900' : 'text-slate-600')}>
+                    {/* wraps on phones instead of cutting the name off */}
+                    <span className={cx('break-words text-sm sm:truncate', checked ? 'font-medium text-slate-900' : 'text-slate-600')}>
                         {title}
                     </span>
                 </span>
@@ -133,11 +138,11 @@ function PermissionCard({ icon: Icon, title, description, granted, total, onAll,
 
             <ul className="divide-y divide-slate-100">{children}</ul>
 
-            <footer className="flex justify-end gap-4 border-t border-slate-100 px-4 py-2 text-xs font-medium">
-                <button type="button" onClick={onAll} className="text-[#667292] hover:underline">
+            <footer className="flex justify-end gap-2 border-t border-slate-100 px-2 py-1 text-xs font-medium sm:gap-4 sm:px-4 sm:py-2">
+                <button type="button" onClick={onAll} className="min-h-11 rounded-md px-3 text-[#667292] hover:underline sm:min-h-0 sm:px-0">
                     Select all
                 </button>
-                <button type="button" onClick={onNone} className="text-slate-500 hover:underline">
+                <button type="button" onClick={onNone} className="min-h-11 rounded-md px-3 text-slate-500 hover:underline sm:min-h-0 sm:px-0">
                     Clear
                 </button>
             </footer>
@@ -240,6 +245,11 @@ export default function Index({ roles, general, stages }) {
         });
     };
 
+    const selectRole = (r) => {
+        setSelectedId(r.id);
+        setRenaming(false);
+    };
+
     const perms = role ? current(role) : [];
     const grantedCount = perms.length;
     const percent = totalPermissions > 0 ? Math.round((grantedCount / totalPermissions) * 100) : 0;
@@ -269,6 +279,24 @@ export default function Index({ roles, general, stages }) {
 
     const shownStages = stages.filter((s) => passes(s.name, s.permission));
     const nothingToShow = cards.length === 0 && shownStages.length === 0;
+    const allKeys = [...general.map((g) => g.name), ...stages.map((s) => s.permission)];
+    const dirty = role ? isDirty(role) : false;
+
+    // The "New role" form, used by both the phone strip and the desktop sidebar.
+    const newRoleForm = (
+        <form onSubmit={addRole} className="flex gap-2 border-b border-slate-100 bg-slate-50/60 p-3">
+            <input
+                autoFocus
+                type="text"
+                value={newRole}
+                onChange={(e) => setNewRole(e.target.value)}
+                placeholder="e.g. warehouse"
+                aria-label="New role name"
+                className={cx(textInput, 'min-w-0 flex-1')}
+            />
+            <Button type="submit" variant="brand" className="min-h-11 sm:min-h-0">Add</Button>
+        </form>
+    );
 
     return (
         <AuthenticatedLayout
@@ -276,16 +304,59 @@ export default function Index({ roles, general, stages }) {
         >
             <Head title="Roles & Permissions" />
 
-            <div className="mx-auto w-full max-w-[1680px] space-y-4 p-4 sm:p-6">
+            {/* extra bottom space while the unsaved-changes bar is fixed to the screen on phones */}
+            <div className={cx('mx-auto w-full max-w-[1680px] space-y-4 p-3 sm:p-6', dirty && 'pb-28 lg:pb-6')}>
                 {(errors?.role || errors?.name) && (
                     <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-800">
                         {errors.role ?? errors.name}
                     </p>
                 )}
 
-                <div className="grid items-start gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
-                    {/* ---------------- Roles list ---------------- */}
-                    <aside className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm lg:sticky lg:top-20">
+                <div className="grid items-start gap-4 sm:gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
+                    {/* ---------------- Phones & tablets: roles as a swipeable strip ---------------- */}
+                    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm lg:hidden">
+                        <div className="flex items-center justify-between px-4 pt-3">
+                            <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Roles</h2>
+                            <button
+                                type="button"
+                                onClick={() => setAdding((v) => !v)}
+                                className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-sm font-medium text-[#667292] hover:bg-slate-50"
+                            >
+                                {adding ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                                {adding ? 'Cancel' : 'New role'}
+                            </button>
+                        </div>
+                        {adding && <div className="mt-1 border-t border-slate-100">{newRoleForm}</div>}
+                        <ul className="flex snap-x gap-2 overflow-x-auto px-3 pb-3 pt-1">
+                            {roles.map((r) => {
+                                const active = r.id === role?.id;
+                                return (
+                                    <li key={r.id} className="shrink-0 snap-start">
+                                        <button
+                                            type="button"
+                                            onClick={() => selectRole(r)}
+                                            aria-current={active ? 'true' : undefined}
+                                            className={cx(
+                                                'flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors',
+                                                active
+                                                    ? 'border-[#667292] bg-[#667292] text-white'
+                                                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
+                                            )}
+                                        >
+                                            {r.name}
+                                            {isDirty(r) && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" title="Unsaved changes" />}
+                                            <span className={cx('text-xs tabular-nums', active ? 'text-white/80' : 'text-slate-500')}>
+                                                {current(r).length}
+                                            </span>
+                                        </button>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </div>
+
+                    {/* ---------------- Desktop: roles list ---------------- */}
+                    <aside className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm lg:sticky lg:top-20 lg:block">
                         <header className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
                             <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Roles</h2>
                             <button
@@ -298,20 +369,7 @@ export default function Index({ roles, general, stages }) {
                             </button>
                         </header>
 
-                        {adding && (
-                            <form onSubmit={addRole} className="flex gap-2 border-b border-slate-100 bg-slate-50/60 p-3">
-                                <input
-                                    autoFocus
-                                    type="text"
-                                    value={newRole}
-                                    onChange={(e) => setNewRole(e.target.value)}
-                                    placeholder="e.g. warehouse"
-                                    aria-label="New role name"
-                                    className="h-9 min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-3 text-sm focus:border-[#667292] focus:outline-none focus:ring-2 focus:ring-[#8d9db6]/40"
-                                />
-                                <Button type="submit" variant="brand">Add</Button>
-                            </form>
-                        )}
+                        {adding && newRoleForm}
 
                         <ul className="space-y-0.5 p-2">
                             {roles.map((r) => {
@@ -323,7 +381,7 @@ export default function Index({ roles, general, stages }) {
                                     <li key={r.id}>
                                         <button
                                             type="button"
-                                            onClick={() => { setSelectedId(r.id); setRenaming(false); }}
+                                            onClick={() => selectRole(r)}
                                             aria-current={active ? 'true' : undefined}
                                             className={cx(
                                                 'relative w-full rounded-lg px-3 py-2.5 text-left transition-colors',
@@ -356,12 +414,12 @@ export default function Index({ roles, general, stages }) {
                         <div className="min-w-0">
                             {/* Role header */}
                             <div className="mb-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-                                <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+                                <div className="flex flex-col gap-4 px-4 py-4 sm:px-5 md:flex-row md:flex-wrap md:items-center md:justify-between">
                                     <div className="flex min-w-0 items-center gap-3">
                                         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#667292] text-white">
                                             <KeyRound className="h-5 w-5" />
                                         </span>
-                                        <div className="min-w-0">
+                                        <div className="min-w-0 flex-1">
                                             {renaming ? (
                                                 <form onSubmit={(e) => saveRename(e, role)} className="flex flex-wrap items-center gap-2">
                                                     <input
@@ -370,20 +428,22 @@ export default function Index({ roles, general, stages }) {
                                                         value={renameValue}
                                                         onChange={(e) => setRenameValue(e.target.value)}
                                                         aria-label="Role name"
-                                                        className="h-9 w-48 rounded-md border border-slate-300 px-3 text-sm focus:border-[#667292] focus:outline-none focus:ring-2 focus:ring-[#8d9db6]/40"
+                                                        className={cx(textInput, 'w-full sm:w-48')}
                                                     />
-                                                    <Button type="submit" variant="brand"><Check className="h-4 w-4" /> Save</Button>
-                                                    <Button type="button" variant="outline" onClick={() => setRenaming(false)}>Cancel</Button>
+                                                    <div className="flex w-full gap-2 sm:w-auto">
+                                                        <Button type="submit" variant="brand" className="min-h-11 flex-1 sm:min-h-0 sm:flex-none"><Check className="h-4 w-4" /> Save</Button>
+                                                        <Button type="button" variant="outline" onClick={() => setRenaming(false)} className="min-h-11 flex-1 sm:min-h-0 sm:flex-none">Cancel</Button>
+                                                    </div>
                                                 </form>
                                             ) : (
-                                                <h2 className="flex items-center gap-2 text-lg font-semibold leading-tight text-slate-900">
-                                                    <span className="truncate">{role.name}</span>
+                                                <h2 className="flex items-center gap-1 text-lg font-semibold leading-tight text-slate-900">
+                                                    <span className="break-words">{role.name}</span>
                                                     <button
                                                         type="button"
                                                         onClick={() => startRename(role)}
                                                         aria-label="Rename role"
                                                         title="Rename role"
-                                                        className="rounded-md p-1 text-slate-400 hover:bg-slate-50 hover:text-[#667292]"
+                                                        className="flex size-10 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-50 hover:text-[#667292] sm:size-7"
                                                     >
                                                         <Pencil className="h-3.5 w-3.5" />
                                                     </button>
@@ -396,8 +456,8 @@ export default function Index({ roles, general, stages }) {
                                         </div>
                                     </div>
 
-                                    <div className="flex items-center gap-6">
-                                        <div className="min-w-[180px]">
+                                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6">
+                                        <div className="w-full sm:min-w-[180px]">
                                             <div className="flex items-baseline justify-between text-xs text-slate-500">
                                                 <span>Permissions granted</span>
                                                 <span className="font-semibold tabular-nums text-slate-900">{grantedCount} / {totalPermissions}</span>
@@ -406,14 +466,14 @@ export default function Index({ roles, general, stages }) {
                                                 <div className="h-full rounded-full bg-[#667292] transition-all" style={{ width: `${percent}%` }} />
                                             </div>
                                         </div>
-                                        <Button variant="outline" onClick={() => remove(role)}>
+                                        <Button variant="outline" onClick={() => remove(role)} className="min-h-11 w-full sm:min-h-0 sm:w-auto">
                                             <Trash2 className="h-4 w-4" /> Delete role
                                         </Button>
                                     </div>
                                 </div>
 
                                 {/* Toolbar */}
-                                <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 bg-slate-50/60 px-5 py-3">
+                                <div className="flex flex-col gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:px-5">
                                     <div className="relative w-full sm:w-72">
                                         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                                         <input
@@ -422,11 +482,11 @@ export default function Index({ roles, general, stages }) {
                                             onChange={(e) => setSearch(e.target.value)}
                                             placeholder="Search permissions"
                                             aria-label="Search permissions"
-                                            className="h-9 w-full rounded-md border border-slate-300 bg-white pl-9 pr-3 text-sm focus:border-[#667292] focus:outline-none focus:ring-2 focus:ring-[#8d9db6]/40"
+                                            className={cx(textInput, 'w-full pl-9')}
                                         />
                                     </div>
 
-                                    <div role="tablist" aria-label="Filter" className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+                                    <div role="tablist" aria-label="Filter" className="flex rounded-lg border border-slate-200 bg-white p-0.5 sm:inline-flex">
                                         {FILTERS.map((f) => (
                                             <button
                                                 key={f.id}
@@ -435,7 +495,7 @@ export default function Index({ roles, general, stages }) {
                                                 aria-selected={filter === f.id}
                                                 onClick={() => setFilter(f.id)}
                                                 className={cx(
-                                                    'rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                                                    'min-h-10 flex-1 rounded-md px-3 py-1.5 text-xs font-medium transition-colors sm:min-h-0 sm:flex-none',
                                                     filter === f.id ? 'bg-[#667292] text-white' : 'text-slate-600 hover:bg-slate-50',
                                                 )}
                                             >
@@ -444,18 +504,18 @@ export default function Index({ roles, general, stages }) {
                                         ))}
                                     </div>
 
-                                    <div className="ml-auto flex gap-4 text-xs font-medium">
+                                    <div className="grid grid-cols-2 gap-2 text-xs font-medium sm:ml-auto sm:flex sm:gap-4">
                                         <button
                                             type="button"
-                                            onClick={() => setMany(role, [...general.map((g) => g.name), ...stages.map((s) => s.permission)], true)}
-                                            className="text-[#667292] hover:underline"
+                                            onClick={() => setMany(role, allKeys, true)}
+                                            className="min-h-11 rounded-md border border-slate-200 bg-white text-[#667292] hover:bg-slate-50 sm:min-h-0 sm:border-0 sm:bg-transparent sm:hover:bg-transparent sm:hover:underline"
                                         >
                                             Grant all
                                         </button>
                                         <button
                                             type="button"
-                                            onClick={() => setMany(role, [...general.map((g) => g.name), ...stages.map((s) => s.permission)], false)}
-                                            className="text-slate-500 hover:underline"
+                                            onClick={() => setMany(role, allKeys, false)}
+                                            className="min-h-11 rounded-md border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 sm:min-h-0 sm:border-0 sm:bg-transparent sm:hover:bg-transparent sm:hover:underline"
                                         >
                                             Revoke all
                                         </button>
@@ -527,19 +587,19 @@ export default function Index({ roles, general, stages }) {
                                 <p className="text-xs text-slate-500">No pipeline stages yet. Add stages in the pipeline setup to control who can move cards.</p>
                             )}
 
-                            {/* Unsaved changes bar */}
-                            {isDirty(role) && (
-                                <div className="sticky bottom-4 z-10 mt-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3 shadow-lg">
+                            {/* Unsaved changes bar: fixed to the bottom on phones, sticky inside the page on desktop */}
+                            {dirty && (
+                                <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col gap-3 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(15,23,42,0.06)] backdrop-blur sm:flex-row sm:items-center sm:justify-between lg:sticky lg:inset-x-auto lg:bottom-4 lg:mt-2 lg:rounded-xl lg:border lg:px-5 lg:pb-3 lg:shadow-lg">
                                     <p className="flex items-center gap-2 text-sm text-slate-700">
-                                        <span className="h-2 w-2 rounded-full bg-amber-500" />
+                                        <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
                                         <span>
                                             <b className="font-semibold">{changedCount(role)}</b> unsaved {changedCount(role) === 1 ? 'change' : 'changes'} to{' '}
                                             <b className="font-semibold">{role.name}</b>
                                         </span>
                                     </p>
                                     <div className="flex gap-2">
-                                        <Button variant="outline" onClick={() => discard(role)}>Discard</Button>
-                                        <Button variant="brand" onClick={() => save(role)}>Save changes</Button>
+                                        <Button variant="outline" onClick={() => discard(role)} className="min-h-11 flex-1 sm:min-h-0 sm:flex-none">Discard</Button>
+                                        <Button variant="brand" onClick={() => save(role)} className="min-h-11 flex-1 sm:min-h-0 sm:flex-none">Save changes</Button>
                                     </div>
                                 </div>
                             )}
@@ -547,7 +607,7 @@ export default function Index({ roles, general, stages }) {
                     ) : (
                         <div className="rounded-xl border border-dashed border-slate-300 bg-white py-16 text-center">
                             <p className="text-sm font-semibold text-slate-900">No roles yet</p>
-                            <p className="mt-1 text-sm text-slate-500">Click "New role" to create the first one.</p>
+                            <p className="mt-1 text-sm text-slate-500">Tap "New role" to create the first one.</p>
                         </div>
                     )}
                 </div>

@@ -40,7 +40,7 @@ export default function Index({ quotations: paginator, filters: initialFilters, 
             <Head title="Quotations" />
 
             <PageCard>
-                <div className="p-5">
+                <div className="p-3 sm:p-5">
                     {!noData && (
                         <FilterBar>
                             <SearchBox

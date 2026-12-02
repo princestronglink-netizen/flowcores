@@ -1,6 +1,6 @@
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/Components/ui/table';
-import { Button } from '@/Components/ui/Button';
-import { EmptyState, RowActions } from '@/Components/Index';
+import ActionMenu from '@/Components/ActionMenu';
+import { EmptyState } from '@/Components/Index';
 import { cx } from '@/Components/ui/kit';
 import { KeyRound, Mail, Pencil, ShieldCheck, Trash2 } from 'lucide-react';
 
@@ -37,6 +37,24 @@ function RoleBadge({ role }) {
     );
 }
 
+function Avatar({ name, className }) {
+    return (
+        <span
+            className={cx(
+                'flex shrink-0 items-center justify-center rounded-full font-semibold text-white',
+                avatarFor(name),
+                className,
+            )}
+        >
+            {name?.charAt(0)?.toUpperCase() ?? '?'}
+        </span>
+    );
+}
+
+function YouBadge() {
+    return <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">You</span>;
+}
+
 export default function UserTable({
     rows,
     currentId,
@@ -48,106 +66,128 @@ export default function UserTable({
     emptyTitle,
     emptyHint,
 }) {
+    /**
+     * Menu items for one user (shown in a dropdown on both layouts).
+     * Users the viewer can't edit have no actions ("Admin only" is shown instead).
+     * You can't send credentials to, reset the password of, or delete yourself.
+     * Delete is red, with a divider above it.
+     */
+    const buildActions = (u) => {
+        if (!canEditUser(u)) return [];
+
+        const isSelf = u.id === currentId;
+        const items = [{ key: 'edit', label: 'Edit', icon: Pencil, onClick: () => onEdit(u) }];
+
+        if (onSendCredentials && !isSelf) {
+            items.push({ key: 'credentials', label: 'Send credentials', icon: Mail, onClick: () => onSendCredentials(u) });
+        }
+        if (onResetPassword && !isSelf) {
+            items.push({ key: 'reset', label: 'Reset & email password', icon: KeyRound, onClick: () => onResetPassword(u) });
+        }
+        if (!isSelf) {
+            items.push({ key: 'delete', label: 'Delete', icon: Trash2, danger: true, separatorBefore: true, onClick: () => onDelete(u) });
+        }
+
+        return items;
+    };
+
     return (
-        <Table>
-            <TableHeader>
-                <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Email</TableHead>
-                    <TableHead>Role</TableHead>
-                    <TableHead>Joined</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-            </TableHeader>
-            <TableBody>
+        <>
+            {/* ---------- Phones & small tablets: one card per user ---------- */}
+            <div className="md:hidden">
                 {rows.length === 0 ? (
-                    <TableRow>
-                        <TableCell colSpan={5}>
-                            <EmptyState title={emptyTitle} hint={emptyHint} />
-                        </TableCell>
-                    </TableRow>
+                    <div className="rounded-xl border border-slate-200 bg-white py-6">
+                        <EmptyState title={emptyTitle} hint={emptyHint} />
+                    </div>
                 ) : (
-                    rows.map((u) => (
-                        <TableRow key={u.id}>
-                            <TableCell>
-                                <div className="flex items-center gap-3">
-                                    <span
-                                        className={cx(
-                                            'flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white',
-                                            avatarFor(u.name),
+                    <ul className="space-y-3">
+                        {rows.map((u) => {
+                            const isSelf = u.id === currentId;
+                            const editable = canEditUser(u);
+
+                            return (
+                                <li key={u.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                                    <div className="flex items-start gap-3">
+                                        <Avatar name={u.name} className="size-10 text-sm" />
+                                        <div className="min-w-0 flex-1">
+                                            <p className="break-words font-semibold text-slate-900">
+                                                {u.name}
+                                                {isSelf && <YouBadge />}
+                                            </p>
+                                            <p className="mt-0.5 break-all text-sm text-slate-500">{u.email}</p>
+                                        </div>
+                                    </div>
+
+                                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                                        <RoleBadge role={u.role} />
+                                        <span className="text-xs text-slate-500">Joined {u.created_at}</span>
+                                    </div>
+
+                                    <div className="mt-3 border-t border-slate-100 pt-3">
+                                        {editable ? (
+                                            <ActionMenu items={buildActions(u)} mobile />
+                                        ) : (
+                                            <p className="text-xs text-slate-400">Admin only</p>
                                         )}
-                                    >
-                                        {u.name?.charAt(0)?.toUpperCase() ?? '?'}
-                                    </span>
-                                    <p className="truncate font-medium text-slate-900">
-                                        {u.name}
-                                        {u.id === currentId && (
-                                            <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">You</span>
-                                        )}
-                                    </p>
-                                </div>
-                            </TableCell>
-                            <TableCell>{u.email}</TableCell>
-                            <TableCell>
-                                <RoleBadge role={u.role} />
-                            </TableCell>
-                            <TableCell>{u.created_at}</TableCell>
-                            <TableCell>
-                                <RowActions>
-                                    {canEditUser(u) ? (
-                                        <>
-                                            <Button
-                                                variant="outline"
-                                                size="icon"
-                                                aria-label={`Edit ${u.name}`}
-                                                title="Edit"
-                                                onClick={() => onEdit(u)}
-                                            >
-                                                <Pencil className="h-4 w-4" />
-                                            </Button>
-                                            {onSendCredentials && u.id !== currentId && (
-                                                <Button
-                                                    variant="outline"
-                                                    size="icon"
-                                                    aria-label={`Send credentials to ${u.name}`}
-                                                    title="Send credentials"
-                                                    onClick={() => onSendCredentials(u)}
-                                                >
-                                                    <Mail className="h-4 w-4" />
-                                                </Button>
-                                            )}
-                                            {onResetPassword && u.id !== currentId && (
-                                                <Button
-                                                    variant="outline"
-                                                    size="icon"
-                                                    aria-label={`Reset password for ${u.name}`}
-                                                    title="Reset & email password"
-                                                    onClick={() => onResetPassword(u)}
-                                                >
-                                                    <KeyRound className="h-4 w-4" />
-                                                </Button>
-                                            )}
-                                            {u.id !== currentId && (
-                                                <Button
-                                                    variant="outline"
-                                                    size="icon"
-                                                    aria-label={`Delete ${u.name}`}
-                                                    title="Delete"
-                                                    onClick={() => onDelete(u)}
-                                                >
-                                                    <Trash2 className="h-4 w-4" />
-                                                </Button>
-                                            )}
-                                        </>
-                                    ) : (
-                                        <span className="text-xs text-slate-400">Admin only</span>
-                                    )}
-                                </RowActions>
-                            </TableCell>
-                        </TableRow>
-                    ))
+                                    </div>
+                                </li>
+                            );
+                        })}
+                    </ul>
                 )}
-            </TableBody>
-        </Table>
+            </div>
+
+            {/* ---------- md and up: the table (scrolls sideways instead of breaking the page) ---------- */}
+            <div className="hidden overflow-x-auto md:block">
+                <Table>
+                    <TableHeader>
+                        <TableRow>
+                            <TableHead>Name</TableHead>
+                            <TableHead>Email</TableHead>
+                            <TableHead>Role</TableHead>
+                            <TableHead>Joined</TableHead>
+                            <TableHead className="text-right">Actions</TableHead>
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                        {rows.length === 0 ? (
+                            <TableRow>
+                                <TableCell colSpan={5}>
+                                    <EmptyState title={emptyTitle} hint={emptyHint} />
+                                </TableCell>
+                            </TableRow>
+                        ) : (
+                            rows.map((u) => (
+                                <TableRow key={u.id}>
+                                    <TableCell>
+                                        <div className="flex items-center gap-3">
+                                            <Avatar name={u.name} className="size-8 text-xs" />
+                                            <p className="truncate font-medium text-slate-900">
+                                                {u.name}
+                                                {u.id === currentId && <YouBadge />}
+                                            </p>
+                                        </div>
+                                    </TableCell>
+                                    <TableCell>{u.email}</TableCell>
+                                    <TableCell>
+                                        <RoleBadge role={u.role} />
+                                    </TableCell>
+                                    <TableCell>{u.created_at}</TableCell>
+                                    <TableCell>
+                                        <div className="flex justify-end">
+                                            {canEditUser(u) ? (
+                                                <ActionMenu items={buildActions(u)} />
+                                            ) : (
+                                                <span className="text-xs text-slate-400">Admin only</span>
+                                            )}
+                                        </div>
+                                    </TableCell>
+                                </TableRow>
+                            ))
+                        )}
+                    </TableBody>
+                </Table>
+            </div>
+        </>
     );
 }

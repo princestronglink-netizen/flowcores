@@ -114,14 +114,16 @@ export default function ClientModal({ show, onClose, client }) {
     const labelStyle = { color: PALETTE.slate };
     const labelClass =
         'flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide';
+    // min-h-11 + 16px text on phones: easy to tap, and iOS doesn't zoom into the field.
     const fieldClass =
-        'mt-1 block w-full rounded-md border px-3 py-2 text-sm transition-shadow focus:outline-none focus:ring-2';
+        'mt-1 block min-h-11 w-full rounded-md border px-3 py-2 text-base transition-shadow focus:outline-none focus:ring-2 sm:min-h-0 sm:text-sm';
     const errorClass = 'mt-1 text-xs text-red-600';
 
     return (
         <Modal show={show} onClose={close} maxWidth="3xl">
-            <form onSubmit={submit} noValidate className="p-6">
-                <div className="flex items-center gap-3">
+            <form onSubmit={submit} noValidate className="flex max-h-[92dvh] flex-col sm:max-h-[88vh]">
+                {/* Header */}
+                <div className="flex items-center gap-3 px-4 pt-4 sm:px-6 sm:pt-6">
                     <span
                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
                         style={{ backgroundColor: PALETTE.mist }}
@@ -138,7 +140,8 @@ export default function ClientModal({ show, onClose, client }) {
                     </div>
                 </div>
 
-                <div className="mt-6 space-y-4">
+                {/* Body: scrolls on its own, so the buttons below never leave the screen */}
+                <div className="mt-4 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pb-4 sm:mt-6 sm:px-6">
                     <div>
                         <label htmlFor="client_name" className={labelClass} style={labelStyle}>
                             <Building2 className="h-3.5 w-3.5" />
@@ -174,7 +177,7 @@ export default function ClientModal({ show, onClose, client }) {
                     </div>
 
                     <div className="space-y-3">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                             <span className={labelClass} style={labelStyle}>
                                 <UserRound className="h-3.5 w-3.5" />
                                 Contact People
@@ -182,7 +185,7 @@ export default function ClientModal({ show, onClose, client }) {
                             <button
                                 type="button"
                                 onClick={addContact}
-                                className="flex items-center gap-1 text-xs font-semibold"
+                                className="flex min-h-10 items-center gap-1 rounded-md px-2 text-xs font-semibold hover:bg-slate-100 sm:min-h-0 sm:px-0 sm:hover:bg-transparent"
                                 style={{ color: PALETTE.slate }}
                             >
                                 <Plus className="h-3.5 w-3.5" />
@@ -192,88 +195,100 @@ export default function ClientModal({ show, onClose, client }) {
 
                         {contacts.map((contact, index) => (
                             <div key={index} className="rounded-md border p-3" style={{ borderColor: PALETTE.cream }}>
-                                <div className="flex items-start gap-3">
-                                    <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-3">
-                                        <div>
-                                            <label htmlFor={`contact_person_${index}`} className={labelClass} style={labelStyle}>
-                                                <UserRound className="h-3.5 w-3.5" />
-                                                Name <span style={{ color: PALETTE.slate }}>*</span>
-                                            </label>
-                                            <input
-                                                id={`contact_person_${index}`}
-                                                type="text"
-                                                placeholder="e.g. Jane Cooper"
-                                                value={contact.contact_person}
-                                                onChange={(e) => updateContact(index, 'contact_person', e.target.value)}
-                                                className={fieldClass}
-                                                style={errors[`contacts.${index}.contact_person`] ? errorInputStyle : inputStyle}
-                                            />
-                                            {errors[`contacts.${index}.contact_person`] && (
-                                                <p className={errorClass}>{errors[`contacts.${index}.contact_person`]}</p>
-                                            )}
-                                        </div>
-
-                                        <div>
-                                            <label htmlFor={`contact_number_${index}`} className={labelClass} style={labelStyle}>
-                                                <Phone className="h-3.5 w-3.5" />
-                                                Number
-                                            </label>
-                                            <input
-                                                id={`contact_number_${index}`}
-                                                type="tel"
-                                                placeholder="+1 (555) 000-0000"
-                                                value={contact.contact_number}
-                                                onChange={(e) => updateContact(index, 'contact_number', e.target.value)}
-                                                className={fieldClass}
-                                                style={errors[`contacts.${index}.contact_number`] ? errorInputStyle : inputStyle}
-                                            />
-                                            {errors[`contacts.${index}.contact_number`] && (
-                                                <p className={errorClass}>{errors[`contacts.${index}.contact_number`]}</p>
-                                            )}
-                                        </div>
-
-                                        <div>
-                                            <label htmlFor={`email_${index}`} className={labelClass} style={labelStyle}>
-                                                <Mail className="h-3.5 w-3.5" />
-                                                Email
-                                            </label>
-                                            <input
-                                                id={`email_${index}`}
-                                                type="email"
-                                                placeholder="jane@acme.com"
-                                                value={contact.email}
-                                                onChange={(e) => updateContact(index, 'email', e.target.value)}
-                                                className={fieldClass}
-                                                style={errors[`contacts.${index}.email`] ? errorInputStyle : inputStyle}
-                                            />
-                                            {errors[`contacts.${index}.email`] && (
-                                                <p className={errorClass}>{errors[`contacts.${index}.email`]}</p>
-                                            )}
-                                        </div>
-                                    </div>
-
-                                    {contacts.length > 1 && (
+                                {/* Remove sits in its own header row, so it never squeezes the fields on a phone */}
+                                {contacts.length > 1 && (
+                                    <div className="mb-2 flex items-center justify-between">
+                                        <span className="text-xs font-medium" style={{ color: PALETTE.slate }}>
+                                            Contact {index + 1}
+                                        </span>
                                         <button
                                             type="button"
                                             onClick={() => removeContact(index)}
-                                            className="mt-6 shrink-0"
+                                            className="inline-flex min-h-10 items-center gap-1 rounded-md px-2 text-xs font-semibold hover:bg-slate-100 sm:min-h-0"
                                             style={{ color: PALETTE.slate }}
-                                            aria-label="Remove contact"
+                                            aria-label={`Remove contact ${index + 1}`}
                                         >
                                             <Trash2 className="h-4 w-4" />
+                                            Remove
                                         </button>
-                                    )}
+                                    </div>
+                                )}
+
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                    <div>
+                                        <label htmlFor={`contact_person_${index}`} className={labelClass} style={labelStyle}>
+                                            <UserRound className="h-3.5 w-3.5" />
+                                            Name <span style={{ color: PALETTE.slate }}>*</span>
+                                        </label>
+                                        <input
+                                            id={`contact_person_${index}`}
+                                            type="text"
+                                            placeholder="e.g. Jane Cooper"
+                                            value={contact.contact_person}
+                                            onChange={(e) => updateContact(index, 'contact_person', e.target.value)}
+                                            className={fieldClass}
+                                            style={errors[`contacts.${index}.contact_person`] ? errorInputStyle : inputStyle}
+                                        />
+                                        {errors[`contacts.${index}.contact_person`] && (
+                                            <p className={errorClass}>{errors[`contacts.${index}.contact_person`]}</p>
+                                        )}
+                                    </div>
+
+                                    <div>
+                                        <label htmlFor={`contact_number_${index}`} className={labelClass} style={labelStyle}>
+                                            <Phone className="h-3.5 w-3.5" />
+                                            Number
+                                        </label>
+                                        <input
+                                            id={`contact_number_${index}`}
+                                            type="tel"
+                                            inputMode="tel"
+                                            placeholder="+1 (555) 000-0000"
+                                            value={contact.contact_number}
+                                            onChange={(e) => updateContact(index, 'contact_number', e.target.value)}
+                                            className={fieldClass}
+                                            style={errors[`contacts.${index}.contact_number`] ? errorInputStyle : inputStyle}
+                                        />
+                                        {errors[`contacts.${index}.contact_number`] && (
+                                            <p className={errorClass}>{errors[`contacts.${index}.contact_number`]}</p>
+                                        )}
+                                    </div>
+
+                                    <div>
+                                        <label htmlFor={`email_${index}`} className={labelClass} style={labelStyle}>
+                                            <Mail className="h-3.5 w-3.5" />
+                                            Email
+                                        </label>
+                                        <input
+                                            id={`email_${index}`}
+                                            type="email"
+                                            inputMode="email"
+                                            autoCapitalize="none"
+                                            placeholder="jane@acme.com"
+                                            value={contact.email}
+                                            onChange={(e) => updateContact(index, 'email', e.target.value)}
+                                            className={fieldClass}
+                                            style={errors[`contacts.${index}.email`] ? errorInputStyle : inputStyle}
+                                        />
+                                        {errors[`contacts.${index}.email`] && (
+                                            <p className={errorClass}>{errors[`contacts.${index}.email`]}</p>
+                                        )}
+                                    </div>
                                 </div>
                             </div>
                         ))}
                     </div>
                 </div>
 
-                <div className="mt-6 flex justify-end gap-2 border-t pt-4" style={{ borderColor: PALETTE.cream }}>
-                    <Button type="button" variant="outline" onClick={close}>
+                {/* Footer: stacked, full-width buttons on phones (primary action on top) */}
+                <div
+                    className="flex flex-col-reverse gap-2 border-t px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end sm:px-6 sm:py-4"
+                    style={{ borderColor: PALETTE.cream }}
+                >
+                    <Button type="button" variant="outline" onClick={close} className="min-h-11 w-full sm:w-auto">
                         Cancel
                     </Button>
-                    <Button type="submit" variant="brand" disabled={processing}>
+                    <Button type="submit" variant="brand" disabled={processing} className="min-h-11 w-full sm:w-auto">
                         {isEditing ? 'Update' : 'Save'}
                     </Button>
                 </div>

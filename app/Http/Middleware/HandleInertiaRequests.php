@@ -78,6 +78,9 @@ class HandleInertiaRequests extends Middleware
                     'edit_transaction'   => $user->can('update', Transaction::class),
                     'delete_transaction' => $user->can('delete', Transaction::class),
 
+                    // Mark won deals as billed to the client.
+                    'mark_billed' => $user->can('markBilled', Transaction::class),
+
                     // Clients (ClientPolicy): sidebar link + list, create, edit, delete.
                     'view_clients'  => $user->can('viewAny', Client::class),
                     'create_client' => $user->can('create', Client::class),

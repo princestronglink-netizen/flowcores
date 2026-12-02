@@ -123,6 +123,9 @@ const decimalOnly = (v) => {
 
 const ADDRESS_LONG = 60;
 
+// 16px text on phones stops iOS from zooming into a field when it is focused.
+const mobileText = ' !text-base sm:!text-sm';
+
 /** One line of the receipt: label on the left, value on the right, long values wrap instead of being cut off. */
 function ReceiptRow({ label, children }) {
     return (
@@ -367,17 +370,21 @@ export default function TransactionForm({
     const hasErrors = Object.keys(errors ?? {}).length > 0;
     const listUrl = fromPipeline ? route('pipelines.index') : route('transactions.index');
     const quickBox = 'mt-3 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3';
+    const quickActions = 'flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end';
 
     return (
-        <form onSubmit={submit} noValidate className="mx-auto w-full max-w-[1680px] p-4 sm:p-6">
-            <Link href={listUrl} className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-900">
+        <form onSubmit={submit} noValidate className="mx-auto w-full max-w-[1680px] p-3 pb-28 sm:p-6 xl:pb-6">
+            <Link
+                href={listUrl}
+                className="mb-3 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-900"
+            >
                 <ArrowLeft className="h-4 w-4" />
                 {fromPipeline ? 'Pipeline' : 'Transactions'}
             </Link>
 
-            <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+            <div className="grid items-start gap-4 sm:gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
                 {/* ---------------- Main column ---------------- */}
-                <div className="min-w-0 space-y-5">
+                <div className="min-w-0 space-y-4 sm:space-y-5">
                     {poConfirmed && (
                         <Banner tone="warning" icon={Lock} title="Client PO confirmed">
                             The quotation is locked and can't be edited. Only the priority and winning message can still change.
@@ -458,7 +465,7 @@ export default function TransactionForm({
                                                             setNewClient((p) => ({ ...p, [key]: e.target.value }));
                                                             clearQuickError(key);
                                                         }}
-                                                        className={input(quickErrors[key])}
+                                                        className={input(quickErrors[key]) + mobileText}
                                                     />
                                                     {quickErrors[key] && (
                                                         <p role="alert" className="mt-1 text-xs text-red-600">{quickErrors[key][0]}</p>
@@ -466,9 +473,9 @@ export default function TransactionForm({
                                                 </div>
                                             ))}
 
-                                            <div className="flex justify-end gap-2 pt-1">
-                                                <Button type="button" variant="outline" onClick={toggleAddClient}>Cancel</Button>
-                                                <Button type="button" variant="brand" onClick={submitNewClient} disabled={quickProcessing}>
+                                            <div className={quickActions}>
+                                                <Button type="button" variant="outline" onClick={toggleAddClient} className="min-h-11 w-full sm:w-auto">Cancel</Button>
+                                                <Button type="button" variant="brand" onClick={submitNewClient} disabled={quickProcessing} className="min-h-11 w-full sm:w-auto">
                                                     {quickProcessing ? 'Adding…' : 'Add client'}
                                                 </Button>
                                             </div>
@@ -523,7 +530,7 @@ export default function TransactionForm({
                                                             setNewContact((p) => ({ ...p, [key]: e.target.value }));
                                                             clearQuickError(key);
                                                         }}
-                                                        className={input(quickErrors[key])}
+                                                        className={input(quickErrors[key]) + mobileText}
                                                     />
                                                     {quickErrors[key] && (
                                                         <p role="alert" className="mt-1 text-xs text-red-600">{quickErrors[key][0]}</p>
@@ -531,9 +538,9 @@ export default function TransactionForm({
                                                 </div>
                                             ))}
 
-                                            <div className="flex justify-end gap-2 pt-1">
-                                                <Button type="button" variant="outline" onClick={toggleAddContact}>Cancel</Button>
-                                                <Button type="button" variant="brand" onClick={submitNewContact} disabled={quickProcessing}>
+                                            <div className={quickActions}>
+                                                <Button type="button" variant="outline" onClick={toggleAddContact} className="min-h-11 w-full sm:w-auto">Cancel</Button>
+                                                <Button type="button" variant="brand" onClick={submitNewContact} disabled={quickProcessing} className="min-h-11 w-full sm:w-auto">
                                                     {quickProcessing ? 'Adding…' : 'Add contact'}
                                                 </Button>
                                             </div>
@@ -735,7 +742,7 @@ export default function TransactionForm({
                                                     type="button"
                                                     onClick={() => setShowAddress((v) => !v)}
                                                     aria-expanded={showAddress}
-                                                    className="inline-flex items-center gap-1 text-xs font-medium text-[#667292] hover:text-slate-900"
+                                                    className="inline-flex min-h-8 items-center gap-1 text-xs font-medium text-[#667292] hover:text-slate-900"
                                                 >
                                                     {showAddress ? 'Hide' : 'See more'}
                                                     <ChevronDown className={cx('h-3.5 w-3.5 transition-transform', showAddress && 'rotate-180')} />
@@ -827,16 +834,34 @@ export default function TransactionForm({
                             </div>
 
                             <div className="flex flex-col gap-2 border-t border-dashed border-slate-300 pt-4">
-                                <Button type="submit" variant="brand" className="w-full" disabled={processing || duplicateCount > 0}>
+                                <Button type="submit" variant="brand" className="min-h-11 w-full" disabled={processing || duplicateCount > 0}>
                                     {processing ? 'Saving…' : isEditing ? 'Save changes' : 'Create transaction'}
                                 </Button>
                                 <Link href={listUrl} className="block">
-                                    <Button type="button" variant="outline" className="w-full">Cancel</Button>
+                                    <Button type="button" variant="outline" className="min-h-11 w-full">Cancel</Button>
                                 </Link>
                             </div>
                         </div>
                     </div>
                 </aside>
+            </div>
+
+            {/* Phones/tablets: total and Save always within thumb reach */}
+            <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(15,23,42,0.06)] backdrop-blur xl:hidden">
+                <div className="mx-auto flex max-w-[1680px] items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                        <p className="text-xs text-slate-500">Grand total</p>
+                        <p className="truncate text-lg font-semibold leading-tight tabular-nums text-slate-900">{currency(total)}</p>
+                    </div>
+                    <Button type="submit" variant="brand" className="min-h-11 shrink-0 px-6" disabled={processing || duplicateCount > 0}>
+                        {processing ? 'Saving…' : isEditing ? 'Save changes' : 'Create'}
+                    </Button>
+                </div>
+                {(hasErrors || duplicateCount > 0) && (
+                    <p role="alert" className="mt-1.5 text-xs text-red-600">
+                        {duplicateCount > 0 ? 'Remove the repeated item and variant first.' : 'Fix the highlighted fields before saving.'}
+                    </p>
+                )}
             </div>
         </form>
     );

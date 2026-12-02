@@ -44,7 +44,7 @@ export default function Index({ deliveries: paginator, filters: initialFilters, 
             <Head title="Delivery receipts" />
 
             <PageCard>
-                <div className="p-5">
+                <div className="p-3 sm:p-5">
                     {hasAny && (
                         <FilterBar>
                             <SearchBox
@@ -56,7 +56,7 @@ export default function Index({ deliveries: paginator, filters: initialFilters, 
                                 value={filters.status ?? ''}
                                 onChange={(e) => setFilter('status', e.target.value)}
                                 aria-label="Filter by status"
-                                className="h-10 rounded-lg border border-[#bccad6] bg-white px-3 text-sm text-[#3a4157]"
+                                className="h-11 w-full rounded-lg border border-[#bccad6] bg-white px-3 text-base text-[#3a4157] sm:h-10 sm:w-auto sm:text-sm"
                             >
                                 {STATUSES.map((s) => (
                                     <option key={s.value} value={s.value}>{s.label}</option>

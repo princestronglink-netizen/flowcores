@@ -75,12 +75,12 @@ class TransactionPolicy
 
     /**
      * Open the printable quotation (current or an older version).
-     * The printout is made of prices, so it also needs amounts.view.
+     * Without amounts.view the sheet still prints, but every price, total and
+     * percentage is left blank (the controller strips them before they leave the server).
      */
     public function printQuotation(User $user, ?Transaction $transaction = null): bool
     {
-        return $user->can('quotation.view')
-            && $user->can('amounts.view');
+        return $user->can('quotation.view');
     }
 
     /** Edit quotation content / restore an older version. */
@@ -93,5 +93,11 @@ class TransactionPolicy
     public function deleteQuotation(User $user, ?Transaction $transaction = null): bool
     {
         return $user->can('quotation.delete');
+    }
+
+    /** Mark a won deal as billed to the client (also correct or undo it). */
+    public function markBilled(User $user, ?Transaction $transaction = null): bool
+    {
+        return $user->can('billing.mark');
     }
 }

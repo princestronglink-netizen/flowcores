@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import { Head } from '@inertiajs/react';
+import { Printer } from 'lucide-react';
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -36,6 +38,9 @@ const LABEL_W = COLS[4]; // UNIT PRICE column = totals label
 const AMOUNT_W = COLS[5]; // AMOUNT column = totals amount
 const TOTALS_W = LABEL_W + AMOUNT_W; // 31
 
+// A4 sheet width (194mm) in CSS pixels. Used to shrink the sheet to fit a phone screen.
+const SHEET_PX = (194 / 25.4) * 96;
+
 const css = `
 /* Full A4 sheet with a small margin. The page grows to fill it, so nothing is left blank at the bottom. */
 @page { size: A4 portrait; margin: 8mm; }
@@ -56,6 +61,13 @@ const css = `
 }
 .qt * { box-sizing: border-box; }
 .qt table { border-collapse: collapse; width: 100%; }
+
+/* ---------- On screen only: shrink the whole sheet to fit narrow screens (phones, small tablets) ---------- */
+@media screen {
+    .qt-stage { overflow-x: hidden; }
+    .qt { zoom: var(--qt-zoom, 1); }
+    .qt-sheet-shadow { box-shadow: 0 1px 6px rgba(15, 23, 42, .18); }
+}
 
 /* ---------- Letterhead ---------- */
 .qt .letterhead {
@@ -144,23 +156,37 @@ const css = `
 @media print {
     html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
     .no-print { display: none !important; }
-    .qt { width: 100%; }
+    .qt { width: 100%; zoom: 1 !important; }
     .qt .items thead { display: table-header-group; }
     .qt .items tr, .qt .bottom, .qt .sign, .qt .info { break-inside: avoid; page-break-inside: avoid; }
 }
 `;
 
-export default function Print({ quotation: q }) {
+export default function Print({ quotation: q, canViewAmounts = false }) {
     const items = q.items ?? [];
     const date = q.quotation_date ?? q.created_at;
+
+    // No amounts.view: every price, total and percentage prints blank (screen AND paper).
+    const money = (v) => (canViewAmounts ? num(v) : '');
+
+    // Fit the A4 sheet to the screen width on phones/tablets (screen only; printing is unaffected).
+    const [zoom, setZoom] = useState(1);
+    useEffect(() => {
+        const fit = () => setZoom(Math.min(1, (window.innerWidth - 16) / SHEET_PX));
+        fit();
+        window.addEventListener('resize', fit);
+        return () => window.removeEventListener('resize', fit);
+    }, []);
 
     // Old versions stored remarks under "note".
     const remarks = (q.remarks ?? q.note ?? '').trim();
 
     // ---- Totals: subtotal -> markup -> VAT -> total amount ----
     const lineAmount = (i) => i.subtotal ?? Number(i.quantity ?? 0) * Number(i.unit_price ?? 0);
-    const markupPct = Number(q.markup_percent ?? 0);
-    const vatPct = Number(q.vat_percent ?? 0);
+
+    // Percentages are hidden too: "Mark Up (10%)" would reveal pricing even with blank amounts.
+    const markupPct = canViewAmounts ? Number(q.markup_percent ?? 0) : 0;
+    const vatPct = canViewAmounts ? Number(q.vat_percent ?? 0) : 0;
 
     const subtotal = round2(items.reduce((s, i) => s + Number(lineAmount(i) || 0), 0));
     const markup = round2(subtotal * (markupPct / 100));
@@ -173,153 +199,160 @@ export default function Print({ quotation: q }) {
     const uom = (i) => i.uom ?? i.unit ?? i.variant?.unit_of_measure ?? '';
 
     return (
-        <div className="bg-white p-4 print:p-0">
+        <div className="bg-slate-100 p-2 pb-24 print:bg-white print:p-0 sm:bg-white sm:p-4 sm:pb-4">
             <Head title={q.quotation_number} />
             <style>{css}</style>
 
-            <div className="no-print mb-4 text-center">
-                <button onClick={() => window.print()} className="rounded-md bg-[#667292] px-4 py-2 text-white">
+            {/* Phones: a fixed bar so the Print button is always reachable. sm+: the original centered button. */}
+            <div className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:static sm:mb-4 sm:border-0 sm:bg-transparent sm:p-0 sm:text-center sm:backdrop-blur-none">
+                <button
+                    onClick={() => window.print()}
+                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-[#667292] px-4 py-2 text-white sm:w-auto"
+                >
+                    <Printer className="h-4 w-4" />
                     Print / Save as PDF
                 </button>
             </div>
 
-            <div className="qt">
-                {/* Logo file: public/images/stronglink-logo.png */}
-                <header className="letterhead">
-                    <div className="addr">
-                        <div>{COMPANY.line1}</div>
-                        <div>{COMPANY.line2}</div>
-                        <div>Email Add.: {COMPANY.email}</div>
-                    </div>
-                    <img className="logo" src="/images/stronglink-logo.png" alt="Stronglink Services" />
-                    <div className="tel">
-                        <div>Telefax no.: {COMPANY.telefax}</div>
-                        <div>Mobile no.: {COMPANY.mobile}</div>
-                    </div>
-                </header>
-
-                <div className="box">
-                    <div className="titlebar">
-                        <h1>QUOTATION</h1>
-                    </div>
-
-                    <section className="info">
-                        <div className="to">
-                            <dl className="kv">
-                                <dt>To:</dt>
-                                <dd className="name">{q.client?.client_name}</dd>
-                                <dt>Address:</dt>
-                                <dd>{q.client?.address || '—'}</dd>
-                                {site && (
-                                    <>
-                                        <dt>Site:</dt>
-                                        <dd>{site}</dd>
-                                    </>
-                                )}
-                                <dt>Attn.:</dt>
-                                <dd>{contact || '—'}</dd>
-                            </dl>
+            <div className="qt-stage" style={{ '--qt-zoom': zoom }}>
+                <div className="qt qt-sheet-shadow">
+                    {/* Logo file: public/images/stronglink-logo.png */}
+                    <header className="letterhead">
+                        <div className="addr">
+                            <div>{COMPANY.line1}</div>
+                            <div>{COMPANY.line2}</div>
+                            <div>Email Add.: {COMPANY.email}</div>
                         </div>
-                        <div className="meta">
-                            <dl className="kv">
-                                <dt>Date:</dt>
-                                <dd>{fmtDate(date)}</dd>
-                                <dt>Ctrl No.:</dt>
-                                <dd>{q.quotation_number}</dd>
-                            </dl>
+                        <img className="logo" src="/images/stronglink-logo.png" alt="Stronglink Services" />
+                        <div className="tel">
+                            <div>Telefax no.: {COMPANY.telefax}</div>
+                            <div>Mobile no.: {COMPANY.mobile}</div>
                         </div>
-                    </section>
+                    </header>
 
-                    <div className="greeting">
-                        {contact && <p>Dear {contact},</p>}
-                        <p>We are pleased to submit our best offer for your requirement.</p>
-                    </div>
+                    <div className="box">
+                        <div className="titlebar">
+                            <h1>QUOTATION</h1>
+                        </div>
 
-                    {/* Items: real cell borders; the "fill" row stretches so the lines reach the bottom */}
-                    <div className="itemsWrap">
-                        <table className="items">
-                            <colgroup>
-                                {COLS.map((w, i) => (
-                                    <col key={i} style={{ width: `${w}%` }} />
-                                ))}
-                            </colgroup>
-                            <thead>
-                                <tr>
-                                    <th>NO.</th>
-                                    <th>DESCRIPTION</th>
-                                    <th>QTY</th>
-                                    <th>UOM</th>
-                                    <th>UNIT PRICE</th>
-                                    <th>AMOUNT</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {items.map((i, idx) => (
-                                    <tr key={i.id ?? idx}>
-                                        <td className="c">{idx + 1}</td>
-                                        <td>
-                                            {i.item_name}
-                                            {i.brand_name ? ` | ${i.brand_name}` : ''}
-                                        </td>
-                                        <td className="c">{i.quantity}</td>
-                                        <td className="c">{uom(i)}</td>
-                                        <td className="r">{num(i.unit_price)}</td>
-                                        <td className="r">{num(lineAmount(i))}</td>
+                        <section className="info">
+                            <div className="to">
+                                <dl className="kv">
+                                    <dt>To:</dt>
+                                    <dd className="name">{q.client?.client_name}</dd>
+                                    <dt>Address:</dt>
+                                    <dd>{q.client?.address || '—'}</dd>
+                                    {site && (
+                                        <>
+                                            <dt>Site:</dt>
+                                            <dd>{site}</dd>
+                                        </>
+                                    )}
+                                    <dt>Attn.:</dt>
+                                    <dd>{contact || '—'}</dd>
+                                </dl>
+                            </div>
+                            <div className="meta">
+                                <dl className="kv">
+                                    <dt>Date:</dt>
+                                    <dd>{fmtDate(date)}</dd>
+                                    <dt>Ctrl No.:</dt>
+                                    <dd>{q.quotation_number}</dd>
+                                </dl>
+                            </div>
+                        </section>
+
+                        <div className="greeting">
+                            {contact && <p>Dear {contact},</p>}
+                            <p>We are pleased to submit our best offer for your requirement.</p>
+                        </div>
+
+                        {/* Items: real cell borders; the "fill" row stretches so the lines reach the bottom */}
+                        <div className="itemsWrap">
+                            <table className="items">
+                                <colgroup>
+                                    {COLS.map((w, i) => (
+                                        <col key={i} style={{ width: `${w}%` }} />
+                                    ))}
+                                </colgroup>
+                                <thead>
+                                    <tr>
+                                        <th>NO.</th>
+                                        <th>DESCRIPTION</th>
+                                        <th>QTY</th>
+                                        <th>UOM</th>
+                                        <th>UNIT PRICE</th>
+                                        <th>AMOUNT</th>
                                     </tr>
-                                ))}
-                                <tr>
-                                    <td />
-                                    <td className="nf">NOTHING FOLLOWS</td>
-                                    <td />
-                                    <td />
-                                    <td />
-                                    <td />
-                                </tr>
-                                <tr className="fill">
-                                    <td />
-                                    <td />
-                                    <td />
-                                    <td />
-                                    <td />
-                                    <td />
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-
-                    <section className="bottom">
-                        <div className="remarks">
-                            <div className="label">Remarks:</div>
-                            <div className="body">{remarks}</div>
+                                </thead>
+                                <tbody>
+                                    {items.map((i, idx) => (
+                                        <tr key={i.id ?? idx}>
+                                            <td className="c">{idx + 1}</td>
+                                            <td>
+                                                {i.item_name}
+                                                {i.brand_name ? ` | ${i.brand_name}` : ''}
+                                            </td>
+                                            <td className="c">{i.quantity}</td>
+                                            <td className="c">{uom(i)}</td>
+                                            <td className="r">{money(i.unit_price)}</td>
+                                            <td className="r">{money(lineAmount(i))}</td>
+                                        </tr>
+                                    ))}
+                                    <tr>
+                                        <td />
+                                        <td className="nf">NOTHING FOLLOWS</td>
+                                        <td />
+                                        <td />
+                                        <td />
+                                        <td />
+                                    </tr>
+                                    <tr className="fill">
+                                        <td />
+                                        <td />
+                                        <td />
+                                        <td />
+                                        <td />
+                                        <td />
+                                    </tr>
+                                </tbody>
+                            </table>
                         </div>
 
-                        <div className="totals">
-                            <div>Subtotal</div>
-                            <div>{num(subtotal)}</div>
+                        <section className="bottom">
+                            <div className="remarks">
+                                <div className="label">Remarks:</div>
+                                <div className="body">{remarks}</div>
+                            </div>
 
-                            <div>Mark Up{markupPct > 0 ? ` (${pct(markupPct)}%)` : ''}</div>
-                            <div>{num(markup)}</div>
+                            <div className="totals">
+                                <div>Subtotal</div>
+                                <div>{money(subtotal)}</div>
 
-                            <div>VAT{vatPct > 0 ? ` (${pct(vatPct)}%)` : ''}</div>
-                            <div>{num(vat)}</div>
+                                <div>Mark Up{markupPct > 0 ? ` (${pct(markupPct)}%)` : ''}</div>
+                                <div>{money(markup)}</div>
 
-                            <div>Total Amount</div>
-                            <div>
-                                <div className="amt">
-                                    <span>₱</span>
-                                    <span>{num(total)}</span>
+                                <div>VAT{vatPct > 0 ? ` (${pct(vatPct)}%)` : ''}</div>
+                                <div>{money(vat)}</div>
+
+                                <div>Total Amount</div>
+                                <div>
+                                    <div className="amt">
+                                        <span>{canViewAmounts ? '₱' : ''}</span>
+                                        <span>{money(total)}</span>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
+                        </section>
+                    </div>
+
+                    <section className="sign">
+                        <div>Prepared by:</div>
+                        <div className="p-1" />
+                        <div>{q.prepared_by || COMPANY.preparedBy}</div>
+                        <div>{q.prepared_by_position || COMPANY.position}</div>
                     </section>
                 </div>
-
-                <section className="sign">
-                    <div>Prepared by:</div>
-                    <div className="p-1" />
-                    <div>{q.prepared_by || COMPANY.preparedBy}</div>
-                    <div>{q.prepared_by_position || COMPANY.position}</div>
-                </section>
             </div>
         </div>
     );

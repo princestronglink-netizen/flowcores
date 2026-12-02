@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
+use App\Services\Notifier;
 
 /**
  * PERMISSIONS (StockMovementPolicy):
@@ -123,6 +124,8 @@ class StockAdjustController extends Controller
                 'lines'     => $lines->all(), // variant_id => quantity
             ],
         );
+
+        Notifier::stockAdjusted($isIn, (int) $units, $lines->count(), $reasonLabel);
 
         return back()->with('stock', "{$units} unit(s) {$verb} stock across {$lines->count()} item(s). Reason: {$reasonLabel}.");
     }

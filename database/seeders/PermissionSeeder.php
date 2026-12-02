@@ -35,7 +35,7 @@ class PermissionSeeder extends Seeder
             'deal.won',
             'deal.lost',
 
-            // Quotations: see the list (+ print, which also needs amounts.view) / edit and restore versions / delete.
+            // Quotations: see the list and print (prices print blank without amounts.view) / edit and restore versions / delete.
             'quotation.view',
             'quotation.edit',
             'quotation.delete',
@@ -77,6 +77,9 @@ class PermissionSeeder extends Seeder
 
             // Activity log
             'activity.view',
+
+            // Billing: mark won deals as billed to the client.
+            'billing.mark',
         ];
 
         foreach ($names as $name) {

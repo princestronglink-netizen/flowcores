@@ -40,23 +40,27 @@ function VersionHistory({ transaction, versions, canRestore }) {
         );
     };
 
+    const actionsRow = 'flex w-full flex-wrap items-center justify-between gap-3 sm:w-auto sm:justify-end sm:gap-4';
+    const printLink =
+        'inline-flex min-h-10 items-center gap-1 text-xs font-medium text-[#667292] hover:underline sm:min-h-0';
+
     return (
-        <section className="mx-auto mt-5 w-full max-w-[1680px] px-4 pb-6 sm:px-6">
+        <section className="mx-auto mt-4 w-full max-w-[1680px] px-3 pb-6 sm:mt-5 sm:px-6">
             <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-                <header className="flex items-center gap-2 border-b border-slate-100 px-5 py-3">
+                <header className="flex items-center gap-2 border-b border-slate-100 px-4 py-3 sm:px-5">
                     <History className="h-4 w-4 text-slate-500" />
                     <h3 className="text-sm font-semibold text-slate-900">Quotation versions</h3>
                 </header>
 
                 {errors?.restore && (
-                    <p role="alert" className="border-b border-red-200 bg-red-50 px-5 py-2.5 text-sm text-red-800">
+                    <p role="alert" className="border-b border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-800 sm:px-5">
                         {errors.restore}
                     </p>
                 )}
 
                 <ul className="divide-y divide-slate-100">
                     {/* The live version */}
-                    <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                    <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
                         <div className="min-w-0">
                             <p className="text-sm font-medium text-slate-900">
                                 {transaction.quotation_number}
@@ -75,7 +79,7 @@ function VersionHistory({ transaction, versions, canRestore }) {
                                     : 'This is the version being edited.'}
                             </p>
                         </div>
-                        <div className="flex items-center gap-4">
+                        <div className={actionsRow}>
                             {canViewAmounts && (
                                 <span className="text-sm font-semibold tabular-nums text-slate-900">{currency(transaction.amount)}</span>
                             )}
@@ -84,7 +88,7 @@ function VersionHistory({ transaction, versions, canRestore }) {
                                     href={route('transactions.quotation.print', transaction.id)}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="inline-flex items-center gap-1 text-xs font-medium text-[#667292] hover:underline"
+                                    className={printLink}
                                 >
                                     <Printer className="h-3.5 w-3.5" /> Print
                                 </a>
@@ -94,7 +98,7 @@ function VersionHistory({ transaction, versions, canRestore }) {
 
                     {/* Older versions, newest first */}
                     {versions.map((v) => (
-                        <li key={v.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                        <li key={v.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
                             <div className="min-w-0">
                                 <p className="text-sm font-medium text-slate-900">
                                     {v.quotation_number}
@@ -107,7 +111,7 @@ function VersionHistory({ transaction, versions, canRestore }) {
                                     {v.edited_by && ` by ${v.edited_by}`}
                                 </p>
                             </div>
-                            <div className="flex items-center gap-4">
+                            <div className={actionsRow}>
                                 {canViewAmounts && (
                                     <span className="text-sm font-semibold tabular-nums text-slate-700">{currency(v.amount)}</span>
                                 )}
@@ -116,7 +120,7 @@ function VersionHistory({ transaction, versions, canRestore }) {
                                         href={route('transactions.versions.print', { transaction: transaction.id, version: v.id })}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className="inline-flex items-center gap-1 text-xs font-medium text-[#667292] hover:underline"
+                                        className={printLink}
                                     >
                                         <Printer className="h-3.5 w-3.5" /> Print
                                     </a>
@@ -125,7 +129,7 @@ function VersionHistory({ transaction, versions, canRestore }) {
                                     <button
                                         type="button"
                                         onClick={() => restore(v)}
-                                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                        className="inline-flex min-h-10 items-center gap-1 rounded-md border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 sm:min-h-0 sm:px-2.5"
                                     >
                                         <RotateCcw className="h-3.5 w-3.5" /> Restore
                                     </button>
@@ -136,7 +140,7 @@ function VersionHistory({ transaction, versions, canRestore }) {
                 </ul>
 
                 {versions.length === 0 && (
-                    <p className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
+                    <p className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500 sm:px-5">
                         No earlier versions yet.{' '}
                         {transaction.quotation_frozen
                             ? 'The quotation was sent as it is.'

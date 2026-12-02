@@ -16,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
+use App\Services\Notifier;
 
 /**
  * PERMISSIONS (TransactionPolicy):
@@ -29,11 +30,15 @@ use Inertia\Inertia;
  * Prices are only sent to users with amounts.view.
  *
  * CONFIRMED CLIENT PO:
- *   Once a client PO is confirmed, the quotation is locked (only priority and winning message
- *   can still change) and the card can no longer go back to a previous stage.
+ *   Once a client PO is confirmed the transaction (and its quotation) can no longer be
+ *   edited or deleted, and the card can no longer go back to a previous stage.
  *
  * DELIVERED ITEMS:
- *   Once anything is delivered (even partially) the card can no longer go back to a previous stage.
+ *   Once anything is delivered (even partially) the items are locked and the card can no
+ *   longer go back to a previous stage.
+ *
+ * BILLING (TransactionBillingController):
+ *   Won deals can be marked as billed. A billed transaction can't be deleted.
  *
  * ACTIVITY LOG:
  *   transaction.created / updated / deleted are logged by the LogsActivity trait on the model.
@@ -51,17 +56,29 @@ class TransactionController extends Controller
         $search   = trim($request->string('search')->toString());
         $stageId  = $request->string('stage')->toString();    // '' | <stage id>
         $priority = $request->string('priority')->toString(); // '' | Low | Medium | High | Critical
+        $billing  = $request->string('billing')->toString();  // '' | billed | unbilled
         $perPage  = $this->perPage($request);
 
         // The page defaults to the "open" tab when no status is sent.
         $status   = in_array($status, ['open', 'won', 'lost', 'all'], true) ? $status : 'open';
         $priority = in_array($priority, ['Low', 'Medium', 'High', 'Critical'], true) ? $priority : '';
 
+        // Billing only applies to won deals, so the filter is ignored on the Open and Lost tabs.
+        $billing = in_array($status, ['won', 'all'], true) && in_array($billing, ['billed', 'unbilled'], true)
+            ? $billing
+            : '';
+
         // Tab counts across ALL transactions (not just the current page).
+        //
+        // IMPORTANT: do NOT alias the count as "total" and do NOT pluck through the model.
+        // Transaction has a getTotalAttribute() accessor, so Eloquent's pluck('total') would run
+        // that accessor on a blank model and return 0 for every tab. toBase() skips the model layer,
+        // and "aggregate" is not an accessor name.
         $counts = Transaction::query()
-            ->selectRaw('status, count(*) as total')
+            ->toBase()
+            ->selectRaw('status, count(*) as aggregate')
             ->groupBy('status')
-            ->pluck('total', 'status');
+            ->pluck('aggregate', 'status');
 
         $transactions = Transaction::with([
             'client',
@@ -69,6 +86,7 @@ class TransactionController extends Controller
             'pipeline',
             'stage',
             'items',
+            'biller:id,name',
 
             'stageHistory' => fn ($q) => $q
                 ->with(['stage:id,stage_name', 'changedBy:id,name'])
@@ -83,14 +101,21 @@ class TransactionController extends Controller
                 ->orderByDesc('delivered_at')
                 ->orderByDesc('id'),
         ])
+            // po_confirmed = true when the transaction has a confirmed client PO (edit / delete are locked).
+            ->withExists([
+                'clientPurchaseOrders as po_confirmed' => fn ($q) => $q->where('status', 'confirmed'),
+            ])
             ->when($status !== 'all', fn ($q) => $q->where('status', $status))
             ->when($priority !== '', fn ($q) => $q->where('priority', $priority))
             ->when(ctype_digit($stageId), fn ($q) => $q->where('pipeline_stage_id', (int) $stageId))
+            ->when($billing === 'billed', fn ($q) => $q->whereNotNull('billed_on'))
+            ->when($billing === 'unbilled', fn ($q) => $q->where('status', 'won')->whereNull('billed_on'))
             ->when($search !== '', function ($q) use ($search) {
                 $like = '%' . addcslashes($search, '%_\\') . '%';
 
                 $q->where(function ($q) use ($like) {
                     $q->where('name', 'like', $like)
+                        ->orWhere('billing_reference', 'like', $like)
                         ->orWhereHas('client', fn ($c) => $c->where('client_name', 'like', $like))
                         ->orWhereHas('contactPerson', fn ($c) => $c->where('contact_person', 'like', $like))
                         ->orWhereHas('stage', fn ($s) => $s->where('stage_name', 'like', $like))
@@ -157,6 +182,7 @@ class TransactionController extends Controller
                 'search'   => $search,
                 'stage'    => $stageId,
                 'priority' => $priority,
+                'billing'  => $billing,
                 'per_page' => $perPage,
             ],
         ]);
@@ -176,6 +202,13 @@ class TransactionController extends Controller
     {
         Gate::authorize('update', $transaction);
 
+        // Client PO confirmed: the transaction can no longer be edited.
+        if ($this->hasConfirmedPo($transaction)) {
+            return redirect()->route('transactions.index')->withErrors([
+                'edit' => 'The client PO is confirmed, so this transaction can no longer be edited.',
+            ]);
+        }
+
         $transaction->load([
             'client',
             'contactPerson',
@@ -192,8 +225,8 @@ class TransactionController extends Controller
             'catalog'     => $this->catalog(),
             // Same rule update() uses: once anything was delivered, items are frozen.
             'itemsLocked' => $transaction->deliveries()->exists(),
-            // A confirmed client PO freezes the whole quotation.
-            'poConfirmed' => $this->hasConfirmedPo($transaction),
+            // Always false here: a confirmed PO never reaches this page.
+            'poConfirmed' => false,
             // Older quotation versions (the current one is the transaction itself), newest first.
             'versions'    => $transaction->quotationVersions()
                 ->with('editor:id,name')
@@ -512,7 +545,7 @@ class TransactionController extends Controller
         return Item::with('category', 'brands.variants')->orderBy('item_name')->get();
     }
 
-    /** A confirmed client PO freezes the quotation and stops the card from going back. */
+    /** A confirmed client PO locks the transaction and stops the card from going back. */
     private function hasConfirmedPo(Transaction $transaction): bool
     {
         return $transaction->clientPurchaseOrders()->where('status', 'confirmed')->exists();
@@ -640,21 +673,11 @@ class TransactionController extends Controller
     {
         Gate::authorize('update', $transaction);
 
-        // Client PO confirmed: the quotation is locked. Only priority and winning message
-        // (which are not printed on the quotation) can still be changed.
-        // The trait logs "transaction.updated" for these field changes.
+        // Client PO confirmed: nothing can be changed any more.
         if ($this->hasConfirmedPo($transaction)) {
-            $v = $request->validate([
-                'priority'        => 'required|in:Low,Medium,High,Critical',
-                'winning_message' => 'nullable|string',
+            return back()->withErrors([
+                'edit' => 'The client PO is confirmed, so this transaction can no longer be edited.',
             ]);
-
-            $transaction->update([
-                'priority'        => $v['priority'],
-                'winning_message' => $v['winning_message'] ?? null,
-            ]);
-
-            return $this->backTo($request);
         }
 
         $validated = $request->validate($this->transactionRules());
@@ -796,20 +819,36 @@ class TransactionController extends Controller
             $transaction->name,
         );
 
+        Notifier::stageMoved($transaction, $from, $stage);
+
         return $messages ? back()->with('stock', implode(' ', $messages)) : back();
     }
 
     /**
      * Delivery records are never wiped: goods that are still out must be returned first.
+     * A confirmed client PO or a billed deal can't be deleted either.
      * "transaction.deleted" is logged automatically by the LogsActivity trait.
      */
     public function destroy(Transaction $transaction)
     {
         Gate::authorize('delete', $transaction);
 
+        // Client PO confirmed: the transaction can no longer be deleted.
+        if ($this->hasConfirmedPo($transaction)) {
+            return back()->withErrors([
+                'delete' => 'The client PO is confirmed, so this transaction can no longer be deleted.',
+            ]);
+        }
+
         if ($transaction->hasDeliveredItems()) {
             return back()->withErrors([
                 'delete' => 'Items from this transaction are still delivered. Return them first (or mark the deal as lost) before deleting.',
+            ]);
+        }
+
+        if ($transaction->isBilled()) {
+            return back()->withErrors([
+                'delete' => 'This transaction is already billed to the client. Undo the billing before deleting.',
             ]);
         }
 

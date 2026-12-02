@@ -55,6 +55,13 @@ export default function Index({ items: paginator, categories = [], counts, filte
         });
     const toggleAll = () => setOpenIds(allOpen ? new Set() : new Set(rows.map((r) => r.item.id)));
 
+    const hasFilters = Boolean(filters.search || filters.category || (filters.stock && filters.stock !== 'all'));
+    const clearFilters = () => {
+        setFilter('search', '');
+        setFilter('category', '');
+        setFilter('stock', 'all');
+    };
+
     const noData = (counts?.all ?? 0) === 0;
     const emptyTitle = noData
         ? 'No items yet'
@@ -65,6 +72,10 @@ export default function Index({ items: paginator, categories = [], counts, filte
             : 'No items found';
     const emptyHint = noData ? (canCreate ? 'Create your first item.' : undefined) : 'Try a different filter or search.';
 
+    // Phones: every toolbar button is full width with a 44px tap target.
+    const toolbarLink = 'block w-full sm:w-auto';
+    const toolbarBtn = 'min-h-11 w-full sm:min-h-0 sm:w-auto';
+
     return (
         <AuthenticatedLayout header={<PageHeading title="Items" subtitle="Your catalog, with live stock levels." />}>
             <Head title="Items" />
@@ -72,31 +83,33 @@ export default function Index({ items: paginator, categories = [], counts, filte
             <PageCard
                 toolbar={
                     <PageToolbar>
-                        <Link href={route('stock-in.index')}>
-                            <Button variant="outline">
-                                <PackagePlus />
-                                Stock in
-                            </Button>
-                        </Link>
-                        <Link href={route('stock-adjust.index')}>
-                            <Button variant="outline">
-                                <SlidersHorizontal />
-                                Adjust stock
-                            </Button>
-                        </Link>
                         {/* PERMISSION: the New item button only shows for users who can create */}
                         {canCreate && (
-                            <Link href={route('items.create')}>
-                                <Button variant="brand">
+                            <Link href={route('items.create')} className={toolbarLink}>
+                                <Button variant="brand" className={toolbarBtn}>
                                     <Plus />
                                     New item
                                 </Button>
                             </Link>
                         )}
+                        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+                            <Link href={route('stock-in.index')} className={toolbarLink}>
+                                <Button variant="outline" className={toolbarBtn}>
+                                    <PackagePlus />
+                                    Stock in
+                                </Button>
+                            </Link>
+                            <Link href={route('stock-adjust.index')} className={toolbarLink}>
+                                <Button variant="outline" className={toolbarBtn}>
+                                    <SlidersHorizontal />
+                                    Adjust stock
+                                </Button>
+                            </Link>
+                        </div>
                     </PageToolbar>
                 }
             >
-                <div className="p-5">
+                <div className="p-3 sm:p-5">
                     {!noData && (
                         <FilterBar>
                             <Tabs
@@ -126,9 +139,23 @@ export default function Index({ items: paginator, categories = [], counts, filte
                                     <option key={c.id} value={c.id}>{c.category_name}</option>
                                 ))}
                             </FilterSelect>
-                            <button type="button" onClick={toggleAll} className="ml-auto text-xs font-medium text-slate-700 hover:underline">
-                                {allOpen ? 'Collapse all' : 'Expand all'}
-                            </button>
+
+                            <div className="flex w-full items-center justify-between gap-2 sm:ml-auto sm:w-auto sm:justify-end">
+                                {hasFilters && (
+                                    <Button variant="ghost" onClick={clearFilters} className="min-h-11 sm:min-h-0">
+                                        Clear filters
+                                    </Button>
+                                )}
+                                {rows.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={toggleAll}
+                                        className="ml-auto inline-flex min-h-11 items-center px-2 text-sm font-medium text-slate-700 hover:underline sm:min-h-0 sm:text-xs"
+                                    >
+                                        {allOpen ? 'Collapse all' : 'Expand all'}
+                                    </button>
+                                )}
+                            </div>
                         </FilterBar>
                     )}
 

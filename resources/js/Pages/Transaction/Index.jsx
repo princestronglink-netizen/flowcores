@@ -10,6 +10,7 @@ import Pagination from '@/Components/ui/Pagination';
 import useServerFilters from '@/Hooks/useServerFilters';
 import { FilterBar, FilterSelect, SearchBox, Tabs } from '@/Components/Index';
 import DeliveryHistoryModal from '@/Components/Transaction/DeliveryHistoryModal';
+import BillingModal from '@/Components/Transaction/BillingModal';
 import { Head, Link, usePage } from '@inertiajs/react';
 import { Button } from '@/Components/ui/Button';
 import { Plus } from 'lucide-react';
@@ -21,6 +22,7 @@ import { useState } from 'react';
  *   edit_transaction    transaction.edit   -> Edit button
  *   delete_transaction  transaction.delete -> Delete button
  *   view_amounts        amounts.view       -> Amount column
+ *   mark_billed         billing.mark       -> Mark as billed button (won deals)
  *   (cross-check)       transaction.view   -> shown on every won deal
  *
  * Stage history (who moved the card to which stage, and when) is read-only,
@@ -32,12 +34,14 @@ export default function Index({ transactions: paginator, stages = [], counts, fi
     const canEdit = Boolean(can.edit_transaction);
     const canDelete = Boolean(can.delete_transaction);
     const canViewAmounts = Boolean(can.view_amounts);
+    const canBill = Boolean(can.mark_billed);
 
     const [deleting, setDeleting] = useState(null);
 
     // The row whose stage history is open. Only the id is stored so the modal always reads fresh data.
     const [historyId, setHistoryId] = useState(null);
     const [deliveryId, setDeliveryId] = useState(null);
+    const [billingId, setBillingId] = useState(null);
 
     // Status tab, search, stage, priority and page size all run on the server.
     // This page defaults to the "open" tab, so 'open' is the value left out of the URL.
@@ -47,13 +51,17 @@ export default function Index({ transactions: paginator, stages = [], counts, fi
     const historyRow  = historyId  ? rows.find((r) => r.id === historyId)  ?? null : null;
     const deliveryRow = deliveryId ? rows.find((r) => r.id === deliveryId) ?? null : null;
 
-    // "Clear filters" resets search, stage and priority (the status tab stays as chosen).
-    const hasFilters = filters.search || filters.priority || filters.stage;
+    const billingRow  = billingId  ? rows.find((r) => r.id === billingId)  ?? null : null;
+    const showBillingFilter = filters.status === 'won' || filters.status === 'all';
+
+    // "Clear filters" resets search, stage, priority and billing (the status tab stays as chosen).
+    const hasFilters = filters.search || filters.priority || filters.stage || filters.billing;
 
     const clearFilters = () => {
         setFilter('search', '');
         setFilter('priority', '');
         setFilter('stage', '');
+        setFilter('billing', '');
     };
 
     return (
@@ -65,8 +73,8 @@ export default function Index({ transactions: paginator, stages = [], counts, fi
                     // PERMISSION: the New transaction button only shows for users who can create
                     canCreate ? (
                         <PageToolbar>
-                            <Link href={route('transactions.create')}>
-                                <Button variant="brand">
+                            <Link href={route('transactions.create')} className="block w-full sm:w-auto">
+                                <Button variant="brand" className="min-h-11 w-full sm:w-auto">
                                     <Plus />
                                     New transaction
                                 </Button>
@@ -75,7 +83,7 @@ export default function Index({ transactions: paginator, stages = [], counts, fi
                     ) : undefined
                 }
             >
-                <div className="p-5">
+                <div className="p-3 sm:p-5">
                     <FilterBar>
                         <Tabs
                             label="Status"
@@ -106,8 +114,15 @@ export default function Index({ transactions: paginator, stages = [], counts, fi
                                 <option key={p} value={p}>{p}</option>
                             ))}
                         </FilterSelect>
+                        {showBillingFilter && (
+                            <FilterSelect label="Filter by billing" value={filters.billing} onChange={(v) => setFilter('billing', v)}>
+                                <option value="">All billing</option>
+                                <option value="unbilled">Not billed</option>
+                                <option value="billed">Billed</option>
+                            </FilterSelect>
+                        )}
                         {hasFilters && (
-                            <Button variant="ghost" onClick={clearFilters}>
+                            <Button variant="ghost" onClick={clearFilters} className="min-h-11 w-full sm:w-auto">
                                 Clear filters
                             </Button>
                         )}
@@ -118,6 +133,8 @@ export default function Index({ transactions: paginator, stages = [], counts, fi
                         canEdit={canEdit}
                         canDelete={canDelete}
                         canViewAmounts={canViewAmounts}
+                        canBill={canBill}
+                        onBilling={(row) => setBillingId(row.id)}
                         onDelete={setDeleting}
                         onHistory={(row) => setHistoryId(row.id)}
                         onDeliveries={(row) => setDeliveryId(row.id)}
@@ -131,6 +148,10 @@ export default function Index({ transactions: paginator, stages = [], counts, fi
 
             <StageHistoryModal transaction={historyRow} stages={stages} onClose={() => setHistoryId(null)} />
             <DeliveryHistoryModal transaction={deliveryRow} onClose={() => setDeliveryId(null)} />
+
+            {canBill && (
+                <BillingModal transaction={billingRow} canViewAmounts={canViewAmounts} onClose={() => setBillingId(null)} />
+            )}
 
             {canDelete && (
                 <ConfirmDelete

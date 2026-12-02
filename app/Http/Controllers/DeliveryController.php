@@ -10,6 +10,7 @@ use App\Services\DeliveryReceiptService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
+use App\Services\Notifier;
 
 class DeliveryController extends Controller
 {
@@ -81,6 +82,8 @@ class DeliveryController extends Controller
                 ['delivery_id' => $delivery->id, 'dr_number' => $delivery->dr_number, 'units' => $units, 'note' => $delivery->note],
                 $transaction->name,
             );
+
+            Notifier::drIssued($delivery);   
         }
 
         return back()->with('stock', "DR {$delivery->dr_number} created for {$units} units. Print it from the card. Stock is deducted when you upload the signed copy.");
@@ -130,6 +133,8 @@ class DeliveryController extends Controller
             ['delivery_id' => $delivery->id, 'dr_number' => $delivery->dr_number, 'units' => (int) $delivery->items()->sum('quantity')],
             $transaction->name,
         );
+
+        Notifier::deliveryConfirmed($delivery);
 
         [$ordered, $delivered] = $this->totals($transaction);
 
@@ -216,6 +221,7 @@ class DeliveryController extends Controller
                 ],
                 $transaction->name,
             );
+            Notifier::returnRecorded($transaction, $restocked, $writtenOff);
         }
 
         [$ordered, $delivered] = $this->totals($transaction);

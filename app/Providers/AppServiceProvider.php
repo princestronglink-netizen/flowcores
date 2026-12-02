@@ -28,6 +28,8 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
+use App\Observers\ClientPurchaseOrderObserver;
+use App\Observers\TransactionObserver;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -67,5 +69,8 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(Failed::class, fn ($e) => ActivityLog::record(
             'auth.failed', 'Failed login attempt', null, ['email' => $e->credentials['email'] ?? null]
         ));
+
+        ClientPurchaseOrder::observe(ClientPurchaseOrderObserver::class);
+        Transaction::observe(TransactionObserver::class);
     }
 }

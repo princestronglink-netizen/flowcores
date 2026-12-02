@@ -78,7 +78,7 @@ export default function Index({ clientPurchaseOrders: paginator, statuses, count
             <Head title="Client Purchase Orders" />
 
             <PageCard>
-                <div className="p-5">
+                <div className="p-3 sm:p-5">
                     {!noData && (
                         <FilterBar>
                             <Tabs

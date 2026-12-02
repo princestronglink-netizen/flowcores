@@ -11,6 +11,7 @@ import MoveConfirmModal from '@/Components/Pipeline/MoveConfirmModal';
 import CardDetailModal from '@/Components/Pipeline/CardDetailModal';
 import BoardToolbar from '@/Components/Pipeline/BoardToolbar';
 import ConfirmDelete from '@/Components/ConfirmationModal/ConfirmDelete';
+import ConfirmModal from '@/Components/ConfirmationModal/ConfirmModal';
 import { StageColumn, DealDropZone, OverlayCard, stageAccents, deliveryTotals, cardKey } from '@/Components/Pipeline/Board';
 import { buildCompletionChecks } from '@/Components/Pipeline/completionChecks';
 import { Head, router, usePage } from '@inertiajs/react';
@@ -91,6 +92,10 @@ export default function Index({ pipelines = [] }) {
 
     // The unsigned DR whose signed copy is being uploaded from a card.
     const [confirmingDr, setConfirmingDr] = useState(null);
+
+    // The unsigned DR waiting for the "Void DR" confirmation (null = dialog closed).
+    const [voidingDr, setVoidingDr] = useState(null);
+    const [isVoiding, setIsVoiding] = useState(false);
 
     // cardKey of the card whose details are open. Only the key is stored so the modal reads fresh data.
     const [viewingKey, setViewingKey] = useState(null);
@@ -216,17 +221,27 @@ export default function Index({ pipelines = [] }) {
     };
 
     // Void an unsigned DR from a card. No stock was deducted for it.
+    // Opens the confirmation dialog; the request is sent from confirmVoidDr.
     const voidDr = (dr) => {
         if (!canRecordDelivery) return;
-        if (!window.confirm(`Void DR ${dr.dr_number}? The number stays used and the units can go on a new DR.`)) return;
+        setVoidingDr(dr);
+    };
+
+    const confirmVoidDr = () => {
+        if (!voidingDr || isVoiding) return;
 
         router.post(
-            route('deliveries.cancel', dr.id),
+            route('deliveries.cancel', voidingDr.id),
             {},
             {
                 preserveScroll: true,
                 preserveState: true,
+                onStart: () => setIsVoiding(true),
                 onError: (errors) => setNotice(Object.values(errors)[0]),
+                onFinish: () => {
+                    setIsVoiding(false);
+                    setVoidingDr(null);
+                },
             }
         );
     };
@@ -690,6 +705,18 @@ export default function Index({ pipelines = [] }) {
             <StockToast message={notice} title="Can't do that" tone="warning" onClose={() => setNotice(null)} />
 
             <ConfirmDrModal delivery={confirmingDr} onClose={() => setConfirmingDr(null)} />
+
+            <ConfirmModal
+                show={Boolean(voidingDr)}
+                onClose={() => !isVoiding && setVoidingDr(null)}
+                onConfirm={confirmVoidDr}
+                title={`Void DR ${voidingDr?.dr_number ?? ''}?`}
+                description="The number stays used and the units can go on a new DR."
+                confirmLabel={isVoiding ? 'Voiding…' : 'Void DR'}
+                cancelLabel="Cancel"
+                variant="danger"
+                processing={isVoiding}
+            />
 
             <DeliveryModal
                 transaction={deliveryTransaction}
