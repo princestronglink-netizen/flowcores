@@ -12,7 +12,6 @@ class SystemNotification extends Notification
         private string $title,
         private string $message,
         private string $url,
-        
     ) {
     }
 

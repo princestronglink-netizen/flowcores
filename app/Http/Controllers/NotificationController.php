@@ -28,18 +28,20 @@ class NotificationController extends Controller
         ]);
     }
 
+    /** Opening a notification removes it. */
     public function read(Request $request, string $id)
     {
         $request->session()->reflash();
-        $request->user()->notifications()->findOrFail($id)->markAsRead();
+        $request->user()->notifications()->findOrFail($id)->delete();
 
         return response()->noContent();
     }
 
+    /** "Mark all as read" clears the whole list. */
     public function readAll(Request $request)
     {
         $request->session()->reflash();
-        $request->user()->unreadNotifications()->update(['read_at' => now()]);
+        $request->user()->notifications()->delete();
 
         return response()->noContent();
     }
