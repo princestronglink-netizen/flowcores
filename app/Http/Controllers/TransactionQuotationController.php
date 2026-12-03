@@ -18,6 +18,7 @@ use Inertia\Inertia;
  * The quotation is a document of the transaction. There is nothing to create or edit here:
  * editing happens in the transaction form, this controller lists, prints and restores.
  *
+ * The quotation can be edited / restored until a client PO is confirmed.
  * CONFIRMED CLIENT PO: the quotation is locked. The list marks those rows (po_confirmed)
  * and restore() refuses them.
  *
@@ -84,7 +85,7 @@ class TransactionQuotationController extends Controller
         ]);
     }
 
-    /** Printable / PDF-able view of the current version (the sent copy once the card is past the quotation stage). */
+    /** Printable / PDF-able view of the current version. */
     public function print(Request $request, Transaction $transaction)
     {
         abort_unless($transaction->hasQuotation(), 404);
@@ -92,7 +93,6 @@ class TransactionQuotationController extends Controller
         $doc = $transaction->quotationDocument();
 
         // Remarks come from the document when it has them, otherwise from the transaction itself.
-        // (A sent quotation is frozen, so the transaction's remarks are the ones that were sent.)
         $remarks = collect([data_get($doc, 'remarks'), data_get($doc, 'note'), $transaction->remarks])
             ->first(fn ($v) => filled($v));
 
@@ -158,6 +158,8 @@ class TransactionQuotationController extends Controller
      * Go back to an older version. Nothing is deleted or rewritten: the old content is copied
      * into a NEW version on top (restoring -1 while at -3 creates -4 with the content of -1),
      * so the history stays intact and the restore itself can be undone the same way.
+     *
+     * Allowed until the client PO is confirmed (or goods are delivered, which lock the items).
      */
     public function restore(Transaction $transaction, TransactionVersion $version)
     {
@@ -166,10 +168,6 @@ class TransactionQuotationController extends Controller
         // A confirmed client PO freezes the quotation for good.
         if ($transaction->clientPurchaseOrders()->where('status', 'confirmed')->exists()) {
             return back()->withErrors(['restore' => 'The client purchase order is confirmed, so the quotation can no longer be changed.']);
-        }
-
-        if ($transaction->quotationIsFrozen()) {
-            return back()->withErrors(['restore' => 'The quotation was already sent (the card is past the quotation stage). Move the card back to the quotation stage to change it.']);
         }
 
         if ($transaction->deliveries()->exists()) {
@@ -217,6 +215,10 @@ class TransactionQuotationController extends Controller
 
         // Keep the stored amount equal to items + markup + VAT.
         $transaction->refresh()->syncAmount();
+
+        // Keep any DRAFT client PO in step with the restored quotation (confirmed POs are untouched).
+        $transaction->clientPurchaseOrders()->where('status', 'draft')->get()
+            ->each->syncFromTransaction();
 
         ActivityLog::record(
             'quotation.restored',

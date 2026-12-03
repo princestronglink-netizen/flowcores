@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
  * transaction / quotation (syncFromTransaction). It cannot be edited by hand.
  * Confirming (client PO number + date required) freezes it and copies the final items, markup, VAT
  * and amount onto the transaction, so delivery and stock code keeps reading transaction_items unchanged.
+ * Confirming also freezes the quotation (the final quotation is stored first, then the items are replaced).
  */
 class ClientPurchaseOrder extends Model
 {
@@ -202,6 +203,10 @@ class ClientPurchaseOrder extends Model
                 'client_po_number' => trim($clientPoNumber),
                 'client_po_date'   => $clientPoDate,
             ]);
+
+            // Store the final quotation BEFORE the PO's items replace the transaction's items,
+            // so the quotation keeps what was quoted and the cross-check can compare it with the PO.
+            $tx->freezeQuotation();
 
             $this->syncToTransaction();
             $this->update(['status' => 'confirmed', 'confirmed_at' => now()]);

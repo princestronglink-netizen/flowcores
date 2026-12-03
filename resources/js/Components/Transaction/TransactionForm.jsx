@@ -146,6 +146,9 @@ const lockWrap = 'm-0 min-w-0 border-0 p-0';
  * poConfirmed: true once a client PO is confirmed. The whole quotation is then locked
  * (client, items, markup, VAT, prepared by, remarks, name). Only priority and winning message stay editable.
  *
+ * Until the client PO is confirmed the quotation stays editable, even after it was sent
+ * (every real change creates a new quotation version).
+ *
  * The server enforces the same rules; this keeps the form honest about it.
  */
 export default function TransactionForm({
@@ -163,9 +166,8 @@ export default function TransactionForm({
     const fromPipeline =
         typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('from') === 'pipeline';
 
-    // Quotation issued and not sent yet (and no confirmed PO): real edits create versions.
-    const quotationEditable =
-        Boolean(transaction?.quotation_number) && !transaction?.quotation_frozen && !poConfirmed;
+    // Quotation issued and no confirmed PO: real edits create versions.
+    const quotationEditable = Boolean(transaction?.quotation_number) && !poConfirmed;
     const nextNumber = transaction?.quotation_number
         ? `${baseNumber(transaction.quotation_number)}-${(transaction.version ?? 0) + 1}`
         : null;
@@ -626,13 +628,6 @@ export default function TransactionForm({
                             </div>
                         </Panel>
                     </fieldset>
-
-                    {transaction?.quotation_frozen && !poConfirmed && (
-                        <Banner tone="warning" icon={Lock} title="This quotation was already sent">
-                            The card is past the quotation stage, so edits no longer create a new version. Move the card
-                            back to the quotation stage to change it.
-                        </Banner>
-                    )}
 
                     <fieldset disabled={poConfirmed} className={lockWrap}>
                         <Panel title="Prepared by" description="Printed at the bottom of the quotation." icon={UserRound}>

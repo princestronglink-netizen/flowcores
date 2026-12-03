@@ -13,6 +13,8 @@ const baseNumber = (n) => String(n ?? '').match(/^(QT-\d{4}-\d+)(?:-\d+)?$/)?.[1
 /**
  * Quotation versions of this transaction. Only shown once the quotation has been issued.
  *
+ * The quotation can be edited / restored until the client PO is confirmed.
+ *
  * PERMISSION (the server checks these again):
  *   print_quotation  quotation.view + amounts.view -> Print links
  *   edit_quotation   quotation.edit                -> Restore buttons (passed in as canRestore)
@@ -67,17 +69,8 @@ function VersionHistory({ transaction, versions, canRestore }) {
                                 <span className="ml-2 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200">
                                     Current · {transaction.version_label}
                                 </span>
-                                {transaction.quotation_frozen && (
-                                    <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-inset ring-slate-200">
-                                        Sent
-                                    </span>
-                                )}
                             </p>
-                            <p className="text-xs text-slate-500">
-                                {transaction.quotation_frozen
-                                    ? 'The card is past the quotation stage, so this copy no longer changes.'
-                                    : 'This is the version being edited.'}
-                            </p>
+                            <p className="text-xs text-slate-500">This is the version being edited.</p>
                         </div>
                         <div className={actionsRow}>
                             {canViewAmounts && (
@@ -141,10 +134,7 @@ function VersionHistory({ transaction, versions, canRestore }) {
 
                 {versions.length === 0 && (
                     <p className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500 sm:px-5">
-                        No earlier versions yet.{' '}
-                        {transaction.quotation_frozen
-                            ? 'The quotation was sent as it is.'
-                            : `Saving a change creates the next version (${nextNumber}) and keeps this one here.`}
+                        No earlier versions yet. Saving a change creates the next version ({nextNumber}) and keeps this one here.
                     </p>
                 )}
             </div>
@@ -171,7 +161,7 @@ export default function Edit({ transaction, clients, catalog, itemsLocked = fals
                 <VersionHistory
                     transaction={transaction}
                     versions={versions}
-                    canRestore={!transaction.quotation_frozen && !itemsLocked && !poConfirmed && Boolean(can.edit_quotation)}
+                    canRestore={!itemsLocked && !poConfirmed && Boolean(can.edit_quotation)}
                 />
             )}
         </AuthenticatedLayout>

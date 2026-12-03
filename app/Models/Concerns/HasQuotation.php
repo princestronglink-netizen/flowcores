@@ -17,9 +17,14 @@ use Illuminate\Support\Facades\DB;
  *   - before the quotation stage     no number, edit freely
  *   - in the quotation stage         number issued (QT-2026-00012), version 0
  *                                    every real change -> -1, -2, ... (old state kept in transaction_versions)
- *   - after the quotation stage      FROZEN: quotation_snapshot holds what was sent. Edits no longer
- *                                    create versions, and printing shows the snapshot.
- *   - moved back to quotation stage  thawed again (snapshot cleared)
+ *   - after the quotation stage      STILL EDITABLE (it may have been sent, but the client has not
+ *                                    confirmed yet). Every real change keeps creating versions.
+ *   - client PO confirmed            FROZEN: quotation_snapshot holds the final quotation. Edits no
+ *                                    longer create versions (the transaction itself is locked too),
+ *                                    and printing shows the snapshot.
+ *
+ * Moving the card between stages never freezes or thaws the quotation. Only confirming the client PO
+ * freezes it (ClientPurchaseOrder::confirm() calls freezeQuotation()).
  *
  * Used by App\Models\Transaction ( `use HasQuotation;` ).
  */
@@ -59,6 +64,11 @@ trait HasQuotation
         return $this->quotation_number !== null;
     }
 
+    /**
+     * Frozen = the client PO is confirmed (that is the only moment the snapshot is stored).
+     * Reading the snapshot column keeps this free of extra queries, because it is also
+     * used as the `quotation_frozen` attribute on every serialized transaction.
+     */
     public function quotationIsFrozen(): bool
     {
         return $this->hasQuotation() && $this->quotation_snapshot !== null;
@@ -130,22 +140,37 @@ trait HasQuotation
     }
 
     /**
-     * Freeze the quotation when the card is past the quotation stage, thaw it when it is back.
      * Called from moveToStage() after the stage changed.
+     *
+     * Moving between stages no longer freezes the quotation. This only cleans up an OLD snapshot
+     * (left by the previous "freeze when past the quotation stage" rule) on a card whose client PO
+     * is not confirmed, so such a card becomes editable again.
      */
     public function syncQuotationFreeze(PipelineStage $stage): void
     {
-        if (! $this->hasQuotation() || ! ($qs = $this->quotationStage())) {
+        if ($this->quotation_snapshot === null) {
             return;
         }
 
-        if ($stage->sort_order > $qs->sort_order) {
-            if ($this->quotation_snapshot === null) {
-                $this->update(['quotation_snapshot' => $this->quotationSnapshot()]);
-            }
-        } elseif ($this->quotation_snapshot !== null) {
+        $confirmed = $this->clientPurchaseOrders()->where('status', 'confirmed')->exists();
+
+        if (! $confirmed) {
             $this->update(['quotation_snapshot' => null]);
         }
+    }
+
+    /**
+     * Store the final quotation as it is right now and freeze it.
+     * Called by ClientPurchaseOrder::confirm() BEFORE the PO's items are copied onto the transaction,
+     * so the snapshot is what was quoted and the cross-check can compare it with the PO.
+     */
+    public function freezeQuotation(): void
+    {
+        if (! $this->hasQuotation() || $this->quotation_snapshot !== null) {
+            return;
+        }
+
+        $this->update(['quotation_snapshot' => $this->quotationSnapshot()]);
     }
 
     /* ------------------------------ Snapshots ----------------------------- */
@@ -163,6 +188,12 @@ trait HasQuotation
             'amount'                   => (float) $this->amount,
             'note'                     => $this->note,
             'terms'                    => $this->terms,
+            // Printed on the quotation, so an older version must remember them (restore + print read these).
+            'remarks'                  => $this->remarks,
+            'prepared_by'              => $this->prepared_by,
+            'prepared_by_position'     => $this->prepared_by_position,
+            'markup_percent'           => (float) $this->markup_percent,
+            'vat_percent'              => (float) $this->vat_percent,
             'items'                    => $items->map(fn ($i) => [
                 'item_variant_id' => $i->item_variant_id,
                 'item_name'       => $i->item_name,
@@ -214,14 +245,22 @@ trait HasQuotation
     /** Did the submitted header fields / items change anything that is printed on the quotation? */
     public function quotationChanged(array $new, ?array $rows): bool
     {
-        $norm = fn (array $d) => array_map(fn ($v) => (string) ($v ?? ''), [
-            $d['name'] ?? '',
-            $d['client_id'] ?? '',
-            $d['client_contact_person_id'] ?? '',
-            $d['valid_until'] ?? '',
-            $d['note'] ?? '',
-            $d['terms'] ?? '',
-        ]);
+        // Text fields compare as trimmed strings, percentages as numbers (12 and "12.00" are the same).
+        $norm = fn (array $d) => [
+            ...array_map(fn ($v) => trim((string) ($v ?? '')), [
+                $d['name'] ?? '',
+                $d['client_id'] ?? '',
+                $d['client_contact_person_id'] ?? '',
+                $d['valid_until'] ?? '',
+                $d['note'] ?? '',
+                $d['terms'] ?? '',
+                $d['remarks'] ?? '',
+                $d['prepared_by'] ?? '',
+                $d['prepared_by_position'] ?? '',
+            ]),
+            number_format((float) ($d['markup_percent'] ?? 0), 2, '.', ''),
+            number_format((float) ($d['vat_percent'] ?? 0), 2, '.', ''),
+        ];
 
         $old = [
             'name'                     => $this->name,
@@ -230,6 +269,11 @@ trait HasQuotation
             'valid_until'              => $this->valid_until?->toDateString(),
             'note'                     => $this->note,
             'terms'                    => $this->terms,
+            'remarks'                  => $this->remarks,
+            'prepared_by'              => $this->prepared_by,
+            'prepared_by_position'     => $this->prepared_by_position,
+            'markup_percent'           => $this->markup_percent,
+            'vat_percent'              => $this->vat_percent,
         ];
 
         // Fields the caller did not send are not a change.
@@ -257,9 +301,9 @@ trait HasQuotation
     }
 
     /**
-     * Save an edit. When the quotation is issued and not frozen, a real change first keeps the
-     * current state as an old version, then the live row becomes the next one:
-     * QT-2026-00012 -> -1 -> -2 -> ...  Saving without changes creates nothing.
+     * Save an edit. When the quotation is issued and not frozen (client PO not confirmed yet),
+     * a real change first keeps the current state as an old version, then the live row becomes
+     * the next one: QT-2026-00012 -> -1 -> -2 -> ...  Saving without changes creates nothing.
      *
      * $rows = null leaves the items (and amount) alone (items locked after delivery).
      *
@@ -270,6 +314,14 @@ trait HasQuotation
         return DB::transaction(function () use ($fields, $rows, $by) {
             // Lock the row so two people saving at once can't create the same version number.
             $this->lockAndRefresh();
+
+            // The old rule froze the quotation as soon as the card passed the quotation stage and left
+            // a snapshot behind. Without a confirmed client PO that snapshot must not block the edit
+            // (or make Print show the old copy), so thaw it here.
+            if ($this->quotation_snapshot !== null
+                && ! $this->clientPurchaseOrders()->where('status', 'confirmed')->exists()) {
+                $this->update(['quotation_snapshot' => null]);
+            }
 
             $newVersion = $this->hasQuotation()
                 && ! $this->quotationIsFrozen()
@@ -283,8 +335,8 @@ trait HasQuotation
                     'edited_by'        => $by,
                 ]);
 
-                $next                      = $this->version + 1;
-                $fields['version']         = $next;
+                $next                       = $this->version + 1;
+                $fields['version']          = $next;
                 $fields['quotation_number'] = $this->baseQuotationNumber() . '-' . $next;
             }
 
