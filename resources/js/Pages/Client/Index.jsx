@@ -12,6 +12,7 @@ import { FilterBar, SearchBox } from '@/Components/Index';
 import { Head, usePage } from '@inertiajs/react';
 import { Button } from '@/Components/ui/Button';
 import { Plus } from 'lucide-react';
+import { Banner } from '@/Components/ui/kit';
 import { useState } from 'react';
 
 export default function Index({ clients: paginator, filters: initialFilters, hasAny }) {
@@ -29,6 +30,8 @@ export default function Index({ clients: paginator, filters: initialFilters, has
 
     const rows = paginator.data;
     const noData = !hasAny;
+
+    const { errors } = usePage().props;
 
     return (
         <AuthenticatedLayout header={<PageHeading title="Clients" subtitle="Manage the companies you sell to and their contact people." />}>
@@ -51,6 +54,7 @@ export default function Index({ clients: paginator, filters: initialFilters, has
                 }
             >
                 <div className="p-3 sm:p-5">
+                    {errors?.delete && <Banner tone="error">{errors.delete}</Banner>}
                     {!noData && (
                         <FilterBar>
                             <SearchBox

@@ -48,6 +48,8 @@ class ClientPurchaseOrderController extends Controller
                         ->orWhere('client_po_number', 'like', $like)
                         ->orWhereHas('client', fn ($c) => $c->where('client_name', 'like', $like))
                         ->orWhereHas('contactPerson', fn ($c) => $c->where('contact_person', 'like', $like))
+                        ->orWhere('snap_client_name', 'like', $like)
+                        ->orWhere('snap_contact_person', 'like', $like)
                         ->orWhereHas('transaction', fn ($t) => $t->where('name', 'like', $like));
                 });
             })

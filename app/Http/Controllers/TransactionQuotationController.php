@@ -61,6 +61,8 @@ class TransactionQuotationController extends Controller
                         ->orWhere('prepared_by', 'like', $like)
                         ->orWhereHas('client', fn ($c) => $c->where('client_name', 'like', $like))
                         ->orWhereHas('contactPerson', fn ($c) => $c->where('contact_person', 'like', $like))
+                        ->orWhere('snap_client_name', 'like', $like)
+                        ->orWhere('snap_contact_person', 'like', $like)
                         ->orWhereHas('stage', fn ($s) => $s->where('stage_name', 'like', $like));
                 });
             })

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\KeepsClientDetails;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -17,6 +18,8 @@ use Illuminate\Support\Facades\DB;
  */
 class ClientPurchaseOrder extends Model
 {
+    use KeepsClientDetails;
+
     public const STATUSES = [
         'draft'     => 'Draft',
         'confirmed' => 'Confirmed',
@@ -52,11 +55,11 @@ class ClientPurchaseOrder extends Model
 
     public function quotation(): BelongsTo { return $this->belongsTo(Quotation::class); }
 
-    public function client(): BelongsTo { return $this->belongsTo(Client::class); }
+    public function client(): BelongsTo { return $this->belongsTo(Client::class)->withDefault(); }
 
     public function contactPerson(): BelongsTo
     {
-        return $this->belongsTo(ClientContactPerson::class, 'client_contact_person_id');
+        return $this->belongsTo(ClientContactPerson::class, 'client_contact_person_id')->withDefault();
     }
 
     /* ------------------------------- Pricing ------------------------------- */
@@ -125,6 +128,8 @@ class ClientPurchaseOrder extends Model
             $subtotal = $lines->sum(fn ($l) => $l->quantity * $l->unit_price);
 
             $this->update([
+                'client_id'                => $tx->client_id,
+                'client_contact_person_id' => $tx->client_contact_person_id,
                 'markup_percent'       => $tx->markup_percent,
                 'vat_percent'          => $tx->vat_percent,
                 'remarks'              => $tx->remarks,

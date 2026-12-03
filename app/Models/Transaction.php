@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Exceptions\InsufficientStockException;
 use App\Models\Concerns\HasQuotation;
+use App\Models\Concerns\KeepsClientDetails;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -13,7 +14,7 @@ use App\Models\Concerns\LogsActivity;
 
 class Transaction extends Model
 {
-    use HasQuotation, LogsActivity;
+    use HasQuotation, LogsActivity, KeepsClientDetails;
 
     protected function activityLabel(): string
     {
@@ -23,7 +24,8 @@ class Transaction extends Model
     /** These change on every stage move or save. They are logged explicitly instead. */
     protected function activityIgnore(): array
     {
-        return ['amount', 'stage_entered_at', 'pipeline_stage_id', 'status', 'quotation_issued_at'];
+        return ['amount', 'stage_entered_at', 'pipeline_stage_id', 'status', 'quotation_issued_at',
+            'snap_client_name', 'snap_client_address', 'snap_contact_person', 'snap_contact_number', 'snap_contact_email'];
     }
 
     protected $table = 'transactions';
@@ -66,12 +68,12 @@ class Transaction extends Model
 
     public function client(): BelongsTo
     {
-        return $this->belongsTo(Client::class);
+        return $this->belongsTo(Client::class)->withDefault();
     }
 
     public function contactPerson(): BelongsTo
     {
-        return $this->belongsTo(ClientContactPerson::class, 'client_contact_person_id');
+        return $this->belongsTo(ClientContactPerson::class, 'client_contact_person_id')->withDefault();
     }
 
     public function pipeline(): BelongsTo

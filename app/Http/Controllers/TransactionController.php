@@ -118,6 +118,8 @@ class TransactionController extends Controller
                         ->orWhere('billing_reference', 'like', $like)
                         ->orWhereHas('client', fn ($c) => $c->where('client_name', 'like', $like))
                         ->orWhereHas('contactPerson', fn ($c) => $c->where('contact_person', 'like', $like))
+                        ->orWhere('snap_client_name', 'like', $like)
+                        ->orWhere('snap_contact_person', 'like', $like)
                         ->orWhereHas('stage', fn ($s) => $s->where('stage_name', 'like', $like))
                         ->orWhereHas('items', fn ($i) => $i->where('item_name', 'like', $like)
                             ->orWhere('brand_name', 'like', $like));

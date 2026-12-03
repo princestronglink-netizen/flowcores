@@ -20,7 +20,7 @@ const PALETTE = {
     mist: '#eef1f5',
 };
 
-const emptyContact = () => ({ contact_person: '', contact_number: '', email: '' });
+const emptyContact = () => ({ id: null, contact_person: '', contact_number: '', email: '' });
 
 const emptyForm = () => ({
     client_name: '',
@@ -45,6 +45,7 @@ export default function ClientModal({ show, onClose, client }) {
                 contacts:
                     client.contact_people?.length > 0
                         ? client.contact_people.map((c) => ({
+                              id: c.id,
                               contact_person: c.contact_person ?? '',
                               contact_number: c.contact_number ?? '',
                               email: c.email ?? '',

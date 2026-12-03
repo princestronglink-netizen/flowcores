@@ -6,7 +6,9 @@ use App\Http\Controllers\Concerns\ResolvesPerPage;
 use App\Models\ActivityLog;
 use App\Models\Client;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
 /**
@@ -103,33 +105,56 @@ class ClientController extends Controller
         return redirect()->back();
     }
 
+    /** Contacts are updated by id (not wiped and recreated), so their ids stay the same. */
     public function update(Request $request, Client $client)
     {
         Gate::authorize('update', $client);
 
         $validated = $request->validate($this->clientRules() + [
             'contacts'                  => 'required|array|min:1',
+            'contacts.*.id'             => [
+                'nullable', 'integer', 'distinct',
+                Rule::exists('client_contact_people', 'id')->where('client_id', $client->id),
+            ],
             'contacts.*.contact_person' => 'required|string|max:255',
             'contacts.*.contact_number' => 'nullable|string|max:255',
             'contacts.*.email'          => 'nullable|email|max:255',
         ]);
 
+        $existing = $client->contactPeople()->get();
+
         $before = [
             'client_name' => $client->client_name,
             'address'     => $client->address,
-            'contacts'    => $client->contactPeople()->pluck('contact_person')->all(),
+            'contacts'    => $existing->pluck('contact_person')->all(),
         ];
 
-        $client->update([
-            'client_name' => $validated['client_name'],
-            'address'     => $validated['address'] ?? null,
-        ]);
+        // Contacts the user removed in the form
+        $keptIds = collect($validated['contacts'])->pluck('id')->filter()->map(fn ($id) => (int) $id)->all();
+        $removed = $existing->whereNotIn('id', $keptIds);
 
-        // Wipe and recreate. Note: this changes contact IDs.
-        $client->contactPeople()->delete();
-        foreach ($validated['contacts'] as $contact) {
-            $client->contactPeople()->create($contact);
-        }
+        DB::transaction(function () use ($client, $validated, $existing, $removed) {
+            $client->update([
+                'client_name' => $validated['client_name'],
+                'address'     => $validated['address'] ?? null,
+            ]);
+
+            foreach ($validated['contacts'] as $row) {
+                $data = [
+                    'contact_person' => $row['contact_person'],
+                    'contact_number' => $row['contact_number'] ?? null,
+                    'email'          => $row['email'] ?? null,
+                ];
+
+                if (! empty($row['id'])) {
+                    $existing->firstWhere('id', (int) $row['id'])->update($data);
+                } else {
+                    $client->contactPeople()->create($data);
+                }
+            }
+
+            $removed->each->delete();
+        });
 
         $after = [
             'client_name' => $validated['client_name'],
