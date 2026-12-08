@@ -37,6 +37,10 @@ use App\Services\Notifier;
  *   Once anything is delivered (even partially) the items are locked and the card can no
  *   longer go back to a previous stage.
  *
+ * SIGNED DRs:
+ *   Every confirmed DR needs its signed copy uploaded before the card can leave the
+ *   delivery stage (or any later stage) going forward, and before the deal is marked Done.
+ *
  * BILLING (TransactionBillingController):
  *   Won deals can be marked as billed. A billed transaction can't be deleted.
  *
@@ -553,6 +557,22 @@ class TransactionController extends Controller
         return $transaction->clientPurchaseOrders()->where('status', 'confirmed')->exists();
     }
 
+    /**
+     * DR numbers that were confirmed (delivered) but still have no signed copy uploaded.
+     * Voided (cancelled) DRs, pending DRs and returns are ignored.
+     */
+    private function drsMissingSignedCopy(Transaction $transaction): \Illuminate\Support\Collection
+    {
+        return $transaction->deliveries()
+            ->where('is_return', false)
+            ->where('status', Delivery::STATUS_DELIVERED)
+            ->where(function ($q) {
+                $q->whereNull('dr_file_path')->orWhere('dr_file_path', '');
+            })
+            ->orderBy('dr_series')
+            ->pluck('dr_number');
+    }
+
     protected function itemRules(): array
     {
         return [
@@ -799,6 +819,17 @@ class TransactionController extends Controller
                     'pipeline_stage_id' => 'Deliver every item in full before moving past the delivery stage.',
                 ]);
             }
+
+            // From the delivery stage onward, moving forward needs every confirmed DR to have its signed copy.
+            if ($movingForward && $from->sort_order >= $deliveryStage->sort_order) {
+                $missing = $this->drsMissingSignedCopy($transaction);
+
+                if ($missing->isNotEmpty()) {
+                    return back()->withErrors([
+                        'pipeline_stage_id' => 'Upload the signed copy of DR ' . $missing->implode(', ') . ' before moving forward.',
+                    ]);
+                }
+            }
         }
 
         if ($stage->is_final && $transaction->deliveryBlocksCompletion()) {
@@ -890,6 +921,15 @@ class TransactionController extends Controller
             if ($transaction->deliveryBlocksCompletion()) {
                 return back()->withErrors([
                     'status' => 'Deliver every item in full before marking the deal as done.',
+                ]);
+            }
+
+            // Every confirmed DR needs its signed copy before the deal can be closed.
+            $missing = $this->drsMissingSignedCopy($transaction);
+
+            if ($missing->isNotEmpty()) {
+                return back()->withErrors([
+                    'status' => 'Upload the signed copy of DR ' . $missing->implode(', ') . ' before marking the deal as done.',
                 ]);
             }
         }

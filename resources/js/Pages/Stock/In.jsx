@@ -3,18 +3,26 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import PageHeading from '@/Components/PageHeading';
 import StockToast from '@/Components/Pipeline/StockToast';
 import { Button } from '@/Components/ui/Button';
-import { Head, useForm, usePage } from '@inertiajs/react';
-import { ChevronDown, PackagePlus, Plus, Search, Trash2, X } from 'lucide-react';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { ChevronDown, Coins, PackagePlus, Plus, Search, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 const today = () => new Date().toISOString().slice(0, 10);
-const emptyLine = (variantId = '') => ({ item_variant_id: variantId, quantity: '' });
+const emptyLine = (variant = null) => ({
+    item_variant_id: variant?.id ?? '',
+    quantity: '',
+    buying_price: variant?.buying_price ?? '',
+});
+
+const peso = (n) =>
+    '₱' + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 // 16px text + 44px height on phones: no iOS zoom, easy to tap.
 const fieldClass =
     'mt-1.5 block min-h-11 w-full rounded-md border border-[#bccad6] px-3 py-2 text-base text-[#3a4157] focus:border-[#667292] focus:outline-none focus:ring-2 focus:ring-[#8d9db6]/40 sm:min-h-0 sm:text-sm';
 const labelClass = 'block text-sm font-medium text-[#3a4157]';
 const errorClass = 'mt-1 text-xs text-red-600';
+const mobileLabel = 'mb-1 block text-xs font-medium text-slate-500 sm:hidden';
 
 const STATUS = {
     out: 'bg-red-100 text-red-700',
@@ -28,6 +36,7 @@ const formatDate = (v) => new Date(v).toLocaleDateString(undefined, { dateStyle:
  * Type to filter by item, brand or size (every word you type must match, in any order,
  * e.g. "nail 2" or "holcim 40kg"). Use ↑ ↓ and Enter, or tap/click, to choose.
  * Items already used on another line of the receipt are shown but cannot be picked again.
+ * onChange receives the whole variant object (or null when cleared).
  */
 function ItemCombobox({ variants, value, usedIds, onChange }) {
     const rootRef = useRef(null);
@@ -57,7 +66,7 @@ function ItemCombobox({ variants, value, usedIds, onChange }) {
 
     const choose = (v) => {
         if (isTaken(v)) return;
-        onChange(v.id);
+        onChange(v);
         close();
     };
 
@@ -137,7 +146,7 @@ function ItemCombobox({ variants, value, usedIds, onChange }) {
                         type="button"
                         aria-label="Clear item"
                         onClick={() => {
-                            onChange('');
+                            onChange(null);
                             inputRef.current?.focus();
                         }}
                         className="absolute right-1 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center text-[#667292] hover:text-red-600"
@@ -197,11 +206,35 @@ function ItemCombobox({ variants, value, usedIds, onChange }) {
     );
 }
 
+/** "Last bought at ₱120.00 · +5.0% vs last price" under the cost box. */
+function PriceHint({ variant, cost }) {
+    if (!variant) return null;
+    const last = variant.buying_price;
+    if (last === null || last === undefined) {
+        return <p className="mt-1 text-xs text-[#667292]">No price saved yet. Enter one to set it.</p>;
+    }
+    const now = Number(cost);
+    const changed = cost !== '' && !Number.isNaN(now) && Math.abs(now - last) >= 0.005;
+    const pct = changed && last > 0 ? ((now - last) / last) * 100 : null;
+
+    return (
+        <p className="mt-1 text-xs text-[#667292]">
+            Current price {peso(last)}
+            {changed && (
+                <span className={now > last ? ' font-medium text-red-600' : ' font-medium text-emerald-700'}>
+                    {' '}
+                    · {now > last ? 'up' : 'down'} {pct !== null ? `${Math.abs(pct).toFixed(1)}%` : peso(Math.abs(now - last))}
+                </span>
+            )}
+        </p>
+    );
+}
+
 export default function In({ variants = [], receipts = [] }) {
     const { flash } = usePage().props;
     const [toast, setToast] = useState(null);
 
-    const { data, setData, post, processing, errors, reset, clearErrors } = useForm({
+    const { data, setData, post, processing, errors, reset, clearErrors, transform } = useForm({
         supplier: '',
         reference: '',
         received_at: today(),
@@ -225,12 +258,16 @@ export default function In({ variants = [], receipts = [] }) {
     const addLine = () => setData('items', [...items, emptyLine()]);
     const removeLine = (index) => setData('items', items.filter((_, i) => i !== index));
 
+    // Picking an item pre-fills the cost with its current buying price.
+    const pickVariant = (index, variant) =>
+        setLine(index, { item_variant_id: variant?.id ?? '', buying_price: variant?.buying_price ?? '' });
+
     // "Needs restocking" shortcut: fill the first empty row, or add a new one.
     const addSuggested = (variant) => {
         if (usedIds.has(String(variant.id))) return;
         const emptyIndex = items.findIndex((r) => !r.item_variant_id);
-        if (emptyIndex >= 0) setLine(emptyIndex, { item_variant_id: variant.id });
-        else setData('items', [...items, emptyLine(variant.id)]);
+        if (emptyIndex >= 0) pickVariant(emptyIndex, variant);
+        else setData('items', [...items, emptyLine(variant)]);
     };
 
     const totalUnits = items.reduce((s, r) => s + (Number(r.quantity) || 0), 0);
@@ -238,6 +275,10 @@ export default function In({ variants = [], receipts = [] }) {
 
     const submit = (e) => {
         e.preventDefault();
+        transform((d) => ({
+            ...d,
+            items: d.items.filter((r) => r.item_variant_id && Number(r.quantity) > 0),
+        }));
         post(route('stock-in.store'), {
             preserveScroll: true,
             onSuccess: () => {
@@ -253,8 +294,10 @@ export default function In({ variants = [], receipts = [] }) {
         </>
     );
 
+    const lineGrid = 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_96px_132px_32px]';
+
     return (
-        <AuthenticatedLayout header={<PageHeading title="Stock In" subtitle="Receive stock from a supplier and log it." />}>
+        <AuthenticatedLayout header={<PageHeading title="Stock In" subtitle="Receive stock from a supplier and log it. Type a buying price to update it." />}>
             <Head title="Stock In" />
 
             <div className="mx-auto grid w-full max-w-[1600px] gap-4 p-3 sm:gap-6 sm:p-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] 2xl:p-10">
@@ -308,58 +351,87 @@ export default function In({ variants = [], receipts = [] }) {
                         {typeof errors.items === 'string' && <p className={errorClass}>{errors.items}</p>}
 
                         {/* no overflow-hidden here, so the search dropdown can extend past the list */}
-                        <ul className="mt-3 divide-y rounded-md border border-[#bccad6]">
-                            {items.map((row, index) => {
-                                const variant = byId[String(row.item_variant_id)];
-                                const qty = Number(row.quantity) || 0;
-                                const lineError = errors[`items.${index}.item_variant_id`] || errors[`items.${index}.quantity`];
+                        <div className="mt-3 rounded-md border border-[#bccad6]">
+                            <div className={`hidden gap-3 border-b border-[#bccad6] bg-slate-50 px-3 py-2 text-xs font-medium text-slate-500 sm:grid ${lineGrid}`}>
+                                <span>Item, brand and size</span>
+                                <span>Quantity</span>
+                                <span>Buying price</span>
+                                <span />
+                            </div>
 
-                                return (
-                                    // Phones: item on its own row, then Qty + remove button. sm+: one row.
-                                    <li
-                                        key={index}
-                                        className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 p-3 sm:grid-cols-[minmax(0,1fr)_110px_32px] sm:items-start"
-                                    >
-                                        <div className="col-span-2 sm:col-span-1">
-                                            <ItemCombobox
-                                                variants={variants}
-                                                value={row.item_variant_id}
-                                                usedIds={usedIds}
-                                                onChange={(id) => setLine(index, { item_variant_id: id })}
-                                            />
+                            <ul className="divide-y">
+                                {items.map((row, index) => {
+                                    const variant = byId[String(row.item_variant_id)];
+                                    const qty = Number(row.quantity) || 0;
+                                    const lineError =
+                                        errors[`items.${index}.item_variant_id`] ||
+                                        errors[`items.${index}.quantity`] ||
+                                        errors[`items.${index}.buying_price`];
+
+                                    return (
+                                        // Phones: item on its own row, then Qty + Cost + remove. sm+: one row.
+                                        <li key={index} className={`grid gap-3 p-3 sm:items-start ${lineGrid}`}>
+                                            <div className="col-span-3 sm:col-span-1">
+                                                <ItemCombobox
+                                                    variants={variants}
+                                                    value={row.item_variant_id}
+                                                    usedIds={usedIds}
+                                                    onChange={(v) => pickVariant(index, v)}
+                                                />
+                                                {variant && (
+                                                    <p className="mt-1 text-xs text-[#667292]">
+                                                        In stock: <b>{variant.stock}</b>
+                                                        {qty > 0 && <> → <b className="text-emerald-700">{variant.stock + qty}</b> after receiving</>}
+                                                    </p>
+                                                )}
+                                                {lineError && <p className={errorClass}>{lineError}</p>}
+                                            </div>
+
+                                            <div className="min-w-0">
+                                                <span className={mobileLabel}>Quantity</span>
+                                                <input
+                                                    type="number" inputMode="numeric" min={1} step={1} placeholder="Qty"
+                                                    value={row.quantity}
+                                                    onChange={(e) => setLine(index, { quantity: e.target.value })}
+                                                    aria-label="Quantity received"
+                                                    className={`${fieldClass} mt-0 text-right`}
+                                                />
+                                            </div>
+
+                                            <div className="min-w-0">
+                                                <span className={mobileLabel}>Buying price (₱)</span>
+                                                <input
+                                                    type="number" inputMode="decimal" min={0} step="0.01" placeholder="Optional"
+                                                    value={row.buying_price}
+                                                    onChange={(e) => setLine(index, { buying_price: e.target.value })}
+                                                    aria-label="Buying price per unit"
+                                                    className={`${fieldClass} mt-0 text-right`}
+                                                />
+                                            </div>
+
+                                            <div className="flex items-end justify-end pb-0.5 sm:h-9 sm:items-center sm:pb-0">
+                                                {items.length > 1 && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => removeLine(index)}
+                                                        aria-label="Remove line"
+                                                        className="flex size-11 items-center justify-center rounded-md text-[#667292] hover:bg-red-50 hover:text-red-600 sm:size-8"
+                                                    >
+                                                        <Trash2 className="size-4" />
+                                                    </button>
+                                                )}
+                                            </div>
+
                                             {variant && (
-                                                <p className="mt-1 text-xs text-[#667292]">
-                                                    In stock: <b>{variant.stock}</b>
-                                                    {qty > 0 && <> → <b className="text-emerald-700">{variant.stock + qty}</b> after receiving</>}
-                                                </p>
+                                                <div className="col-span-3 -mt-1 sm:col-span-4">
+                                                    <PriceHint variant={variant} cost={row.buying_price} />
+                                                </div>
                                             )}
-                                            {lineError && <p className={errorClass}>{lineError}</p>}
-                                        </div>
-
-                                        <input
-                                            type="number" inputMode="numeric" min={1} step={1} placeholder="Qty"
-                                            value={row.quantity}
-                                            onChange={(e) => setLine(index, { quantity: e.target.value })}
-                                            aria-label="Quantity received"
-                                            className={`${fieldClass} mt-0 text-right`}
-                                        />
-
-                                        <div className="flex items-center justify-end sm:h-9">
-                                            {items.length > 1 && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => removeLine(index)}
-                                                    aria-label="Remove line"
-                                                    className="flex size-11 items-center justify-center rounded-md text-[#667292] hover:bg-red-50 hover:text-red-600 sm:size-8"
-                                                >
-                                                    <Trash2 className="size-4" />
-                                                </button>
-                                            )}
-                                        </div>
-                                    </li>
-                                );
-                            })}
-                        </ul>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </div>
 
                         <Button
                             type="button"
@@ -407,7 +479,12 @@ export default function In({ variants = [], receipts = [] }) {
                             <ul className="mt-3 divide-y divide-slate-100">
                                 {needsRestock.slice(0, 8).map((v) => (
                                     <li key={v.id} className="flex items-center gap-2 py-2 text-sm">
-                                        <span className="min-w-0 flex-1 break-words">{v.label}</span>
+                                        <span className="min-w-0 flex-1 break-words">
+                                            {v.label}
+                                            {v.buying_price !== null && (
+                                                <span className="block text-xs text-[#667292]">Last price {peso(v.buying_price)}</span>
+                                            )}
+                                        </span>
                                         <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${STATUS[v.status]}`}>{v.stock} left</span>
                                         <button
                                             type="button"
@@ -424,7 +501,13 @@ export default function In({ variants = [], receipts = [] }) {
                     )}
 
                     <section className="rounded-lg border border-[#bccad6] bg-white p-4 sm:p-5">
-                        <h3 className="text-sm font-semibold text-[#3a4157]">Recent receipts</h3>
+                        <div className="flex items-center justify-between gap-2">
+                            <h3 className="text-sm font-semibold text-[#3a4157]">Recent receipts</h3>
+                            <Link href={route('item-prices.index')} className="inline-flex min-h-10 items-center gap-1 text-xs font-medium text-[#667292] hover:underline sm:min-h-0">
+                                <Coins className="size-3.5" />
+                                Price tracker
+                            </Link>
+                        </div>
                         {receipts.length === 0 ? (
                             <p className="mt-3 text-sm text-[#667292]">Nothing received yet. Your first receipt will show up here.</p>
                         ) : (

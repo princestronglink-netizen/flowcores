@@ -38,7 +38,7 @@ class DeliveryController extends Controller
         ];
     }
 
-    /** [ordered, delivered] across all lines. Only signed DRs (and returns) count as delivered. */
+    /** [ordered, delivered] across all lines. Only confirmed DRs (and returns) count as delivered. */
     private function totals(Transaction $transaction): array
     {
         $lines = $transaction->items()
@@ -83,47 +83,27 @@ class DeliveryController extends Controller
                 $transaction->name,
             );
 
-            Notifier::drIssued($delivery);   
+            Notifier::drIssued($delivery);
         }
 
-        return back()->with('stock', "DR {$delivery->dr_number} created for {$units} units. Print it from the card. Stock is deducted when you upload the signed copy.");
+        return back()->with('stock', "DR {$delivery->dr_number} created for {$units} units. Print it from the card. Stock is deducted when you confirm the delivery.");
     }
 
-    /** Signed DR comes back: upload it, deduct stock, count the units as delivered. */
-    public function confirm(Request $request, Delivery $delivery)
+    /** Confirm the DR: deduct stock and mark it delivered. The signed copy is uploaded later. */
+    public function confirm(Delivery $delivery)
     {
         if (Gate::denies('confirm', $delivery)) {
-            return back()->withErrors(['dr_file' => "You don't have permission to record deliveries."]);
+            return back()->withErrors(['items' => "You don't have permission to record deliveries."]);
         }
 
         $transaction = $delivery->transaction;
 
-        $request->validate(
-            ['dr_file' => 'required|file|mimes:pdf,jpg,jpeg,png,webp|max:10240'],
-            [
-                'dr_file.required' => 'Upload the signed DR (PDF or image).',
-                'dr_file.mimes'    => 'The signed DR must be a PDF or an image (JPG, PNG, WEBP).',
-                'dr_file.max'      => 'The signed DR may not be larger than 10 MB.',
-            ],
-        );
-
-        $file = $request->file('dr_file');
-        $path = $file->store("delivery-receipts/{$transaction->id}", 'local');
-
         try {
-            $this->drs->confirm($delivery, $path, $file->getClientOriginalName(), auth()->id());
+            $this->drs->confirm($delivery, auth()->id());
         } catch (InsufficientStockException $e) {
-            $this->discardFile($path);
-
-            return back()->withErrors(['dr_file' => 'Not confirmed. ' . $e->getMessage()]);
+            return back()->withErrors(['items' => 'Not confirmed. ' . $e->getMessage()]);
         } catch (\RuntimeException $e) {
-            $this->discardFile($path);
-
-            return back()->withErrors(['dr_file' => $e->getMessage()]);
-        } catch (\Throwable $e) {
-            $this->discardFile($path);
-
-            throw $e;
+            return back()->withErrors(['items' => $e->getMessage()]);
         }
 
         ActivityLog::record(
@@ -139,11 +119,61 @@ class DeliveryController extends Controller
         [$ordered, $delivered] = $this->totals($transaction);
 
         return back()->with('stock', $delivered >= $ordered
-            ? "DR {$delivery->dr_number} confirmed. \"{$transaction->name}\" fully delivered ({$delivered}/{$ordered}). You can move it forward now."
-            : "DR {$delivery->dr_number} confirmed and stock deducted: {$delivered} of {$ordered} delivered.");
+            ? "DR {$delivery->dr_number} confirmed. \"{$transaction->name}\" fully delivered ({$delivered}/{$ordered}). Upload the signed DR, then you can move it forward."
+            : "DR {$delivery->dr_number} confirmed and stock deducted: {$delivered} of {$ordered} delivered. Upload the signed DR when it comes back.");
     }
 
-    /** Void a DR that has not been signed yet. */
+    /** Signed DR comes back AFTER the delivery was confirmed: attach (or replace) the file. */
+    public function uploadFile(Request $request, Delivery $delivery)
+    {
+        if (Gate::denies('confirm', $delivery)) {
+            return back()->withErrors(['dr_file' => "You don't have permission to upload DR files."]);
+        }
+
+        if ($delivery->is_return || $delivery->status !== Delivery::STATUS_DELIVERED) {
+            return back()->withErrors(['dr_file' => 'Confirm the delivery first, then upload the signed DR.']);
+        }
+
+        $request->validate(
+            ['dr_file' => 'required|file|mimes:pdf,jpg,jpeg,png,webp|max:10240'],
+            [
+                'dr_file.required' => 'Upload the signed DR (PDF or image).',
+                'dr_file.mimes'    => 'The signed DR must be a PDF or an image (JPG, PNG, WEBP).',
+                'dr_file.max'      => 'The signed DR may not be larger than 10 MB.',
+            ],
+        );
+
+        $transaction = $delivery->transaction;
+        $file        = $request->file('dr_file');
+        $path        = $file->store("delivery-receipts/{$transaction->id}", 'local');
+        $oldPath     = $delivery->dr_file_path;
+
+        try {
+            $delivery->forceFill([
+                'dr_file_path' => $path,
+                'dr_file_name' => $file->getClientOriginalName(),
+            ])->save();
+        } catch (\Throwable $e) {
+            $this->discardFile($path);
+            throw $e;
+        }
+
+        if ($oldPath && $oldPath !== $path) {
+            $this->discardFile($oldPath);
+        }
+
+        ActivityLog::record(
+            'delivery.dr_uploaded',
+            ($oldPath ? 'Replaced' : 'Uploaded') . " signed DR {$delivery->dr_number} for “{$transaction->name}”",
+            $transaction,
+            ['delivery_id' => $delivery->id, 'dr_number' => $delivery->dr_number, 'file' => $delivery->dr_file_name],
+            $transaction->name,
+        );
+
+        return back()->with('stock', "Signed copy of DR {$delivery->dr_number} uploaded.");
+    }
+
+    /** Void a DR that has not been confirmed yet. */
     public function cancel(Delivery $delivery)
     {
         if (Gate::denies('cancel', $delivery)) {

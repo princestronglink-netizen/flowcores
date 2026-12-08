@@ -1,6 +1,6 @@
 import Modal from '@/Components/Modal';
 import { Button } from '@/Components/ui/Button';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 
 const PALETTE = {
     slate: '#667292',
@@ -24,6 +24,7 @@ export default function ConfirmModal({
 }) {
     const iconBg = variant === 'danger' ? PALETTE.dangerMist : PALETTE.mist;
     const iconColor = variant === 'danger' ? PALETTE.danger : PALETTE.slate;
+    const Icon = variant === 'danger' ? AlertTriangle : CheckCircle2;
 
     return (
         <Modal show={show} onClose={onClose} maxWidth="md">
@@ -33,7 +34,7 @@ export default function ConfirmModal({
                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
                         style={{ backgroundColor: iconBg }}
                     >
-                        <AlertTriangle className="h-4 w-4" style={{ color: iconColor }} />
+                        <Icon className="h-4 w-4" style={{ color: iconColor }} />
                     </span>
                     <div>
                         <h2 className="text-base font-semibold" style={{ color: PALETTE.deepEdge }}>

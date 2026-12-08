@@ -75,11 +75,23 @@ class PermissionSeeder extends Seeder
             'stock.in',
             'stock.adjust',
 
+            // Stock reports: view on screen / download CSV and print.
+            'report.view',
+            'report.export',
+
             // Activity log
             'activity.view',
 
             // Billing: mark won deals as billed to the client.
             'billing.mark',
+
+            // Equipment: see the list / create / edit / delete / request, complete and cancel pull-outs.
+            'equipment.view',
+            'equipment.create',
+            'equipment.edit',
+            'equipment.delete',
+            'equipment.pullout',
+            'equipment.ledger',
         ];
 
         foreach ($names as $name) {

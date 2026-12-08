@@ -279,10 +279,17 @@ export default function DeliveryModal({ transaction, mode = 'deliver', movesBack
 
     const maxFor = (line) => (isReturn ? deliveredOf(line) : remainingOf(line));
 
+    const prefillFor = (line) => {
+        const max = maxFor(line);
+        if (isReturn) return max;
+        const stock = line.variant?.stock;
+        return stock != null ? Math.min(max, Math.max(0, Number(stock))) : max;
+    };
+
     const buildRows = (fill, condition = 'good') =>
         lines.map((line) => ({
             transaction_item_id: line.id,
-            quantity: fill ? maxFor(line) : 0,
+            quantity: fill ? prefillFor(line) : 0,
             condition,
             written_off: 0,
             reason: '',
@@ -498,7 +505,7 @@ export default function DeliveryModal({ transaction, mode = 'deliver', movesBack
 
                                                     {d.status === 'pending' && (
                                                         <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
-                                                            Waiting for signed copy
+                                                            Waiting for confirmation
                                                         </span>
                                                     )}
                                                     {d.status === 'cancelled' && (
@@ -884,8 +891,7 @@ export default function DeliveryModal({ transaction, mode = 'deliver', movesBack
                                         </span>
                                     ) : (
                                         <span>
-                                            On DR after saving: <b>{delivered + pending + now} of {ordered}</b>. Stock is deducted when the
-                                            signed DR is uploaded.
+                                            On DR after saving: <b>{delivered + pending + now} of {ordered}</b>. Stock is deducted when you confirm the DR.
                                         </span>
                                     )}
 

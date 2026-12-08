@@ -6,14 +6,19 @@ import { Camera, FileCheck2, Upload, X } from 'lucide-react';
 
 const MAX_BYTES = 10 * 1024 * 1024; // keep in sync with max:10240 on the server
 
-/** Upload the signed DR, or take a photo of it. Saving deducts the stock and counts the units as delivered. */
-export default function ConfirmDrModal({ delivery, onClose }) {
+/**
+ * Upload (or replace) the signed copy of a DR that is already confirmed, or take a photo of it.
+ * Stock was already deducted when the DR was confirmed. This only attaches the file.
+ */
+export default function UploadDrModal({ delivery, onClose }) {
     const fileRef = useRef(null);
     const cameraRef = useRef(null);
     const [notice, setNotice] = useState(null);
     const [preview, setPreview] = useState(null);
     const [hasCamera, setHasCamera] = useState(false);
-    const { data, setData, post, processing, errors, reset, clearErrors, transform } = useForm({ dr_file: null });
+    const { data, setData, post, processing, errors, reset, clearErrors } = useForm({ dr_file: null });
+
+    const replacing = Boolean(delivery?.dr_file_url);
 
     // The camera button only makes sense on phones / tablets. On a desktop it would just open the file picker.
     useEffect(() => {
@@ -68,19 +73,32 @@ export default function ConfirmDrModal({ delivery, onClose }) {
         setNotice(null);
     };
 
+    const close = () => {
+        if (processing) return;
+        reset();
+        clearErrors();
+        setNotice(null);
+        clearInputs();
+        onClose();
+    };
+
     const submit = (e) => {
         e.preventDefault();
         if (!data.dr_file || processing) return;
-        transform((d) => d);
-        post(route('deliveries.confirm', delivery.id), {
+
+        post(route('deliveries.upload-file', delivery.id), {
             forceFormData: true,
             preserveScroll: true,
-            onSuccess: () => onClose(),
+            onSuccess: () => {
+                reset();
+                clearInputs();
+                onClose();
+            },
         });
     };
 
     return (
-        <Modal show={Boolean(delivery)} onClose={() => !processing && onClose()} maxWidth="lg">
+        <Modal show={Boolean(delivery)} onClose={close} maxWidth="lg">
             {delivery && (
                 <form onSubmit={submit} className="flex max-h-[92dvh] flex-col sm:max-h-[88vh]">
                     {/* Body: scrolls on its own so the buttons stay on screen */}
@@ -90,10 +108,12 @@ export default function ConfirmDrModal({ delivery, onClose }) {
                                 <FileCheck2 className="size-5" />
                             </span>
                             <div className="min-w-0">
-                                <h2 className="text-base font-semibold">Confirm delivery for DR {delivery.dr_number}</h2>
-                                <p className="mt-1 text-sm text-muted-foreground">
-                                    Upload the DR signed by the customer{hasCamera ? ' or take a photo of it' : ''}. Saving deducts{' '}
-                                    {delivery.units} units from stock and counts them as delivered.
+                                <h2 className="text-base font-semibold text-[#3a4157]">
+                                    {replacing ? 'Replace' : 'Upload'} signed DR {delivery.dr_number}
+                                </h2>
+                                <p className="mt-1 text-sm text-[#667292]">
+                                    This DR is already confirmed and its stock is deducted. Upload the DR signed by the customer
+                                    {hasCamera ? ' or take a photo of it' : ''}.
                                 </p>
                             </div>
                         </div>
@@ -180,11 +200,11 @@ export default function ConfirmDrModal({ delivery, onClose }) {
 
                     {/* Footer: stacked, full-width buttons on phones (primary action on top) */}
                     <div className="flex flex-col-reverse gap-2 border-t border-slate-200 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end sm:px-6 sm:py-4">
-                        <Button type="button" variant="outline" onClick={onClose} disabled={processing} className="min-h-11 w-full sm:w-auto">
+                        <Button type="button" variant="outline" onClick={close} disabled={processing} className="min-h-11 w-full sm:w-auto">
                             Cancel
                         </Button>
                         <Button type="submit" variant="brand" disabled={processing || !data.dr_file} className="min-h-11 w-full sm:w-auto">
-                            {processing ? 'Saving…' : 'Confirm delivery'}
+                            {processing ? 'Uploading…' : replacing ? 'Replace signed DR' : 'Upload signed DR'}
                         </Button>
                     </div>
                 </form>

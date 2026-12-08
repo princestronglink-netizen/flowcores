@@ -20,6 +20,11 @@ use App\Http\Controllers\DeliveryReceiptController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\ItemPriceController;
+use App\Http\Controllers\StockReportController;
+use App\Http\Controllers\EquipmentController;
+use App\Http\Controllers\EquipmentListController;
+use App\Http\Controllers\EquipmentLedgerController;
 
 Route::middleware(['auth'])->group(function () {
 
@@ -85,6 +90,7 @@ Route::middleware(['auth'])->group(function () {
     // DR softcopy (private file, only served to logged-in users)
     Route::get('deliveries/{delivery}/dr-file', [DeliveryController::class, 'drFile'])
         ->name('deliveries.dr-file');
+    Route::post('deliveries/{delivery}/upload-file', [DeliveryController::class, 'uploadFile'])->name('deliveries.upload-file');
 
     // ---- Quick-create endpoints used inside forms ----
     Route::post('clients/quick-create', [ClientController::class, 'quickStore'])->name('clients.quickStore');
@@ -138,12 +144,21 @@ Route::middleware(['auth'])->group(function () {
     Route::get('stock-in', [StockInController::class, 'index'])->name('stock-in.index');
     Route::post('stock-in', [StockInController::class, 'store'])->name('stock-in.store');
 
+    Route::get('item-prices', [ItemPriceController::class, 'index'])->name('item-prices.index');
+    Route::get('item-prices/{variant}/history', [ItemPriceController::class, 'history'])->name('item-prices.history');
+    Route::put('item-prices/{variant}', [ItemPriceController::class, 'update'])->name('item-prices.update');
+
     // ---- Stock adjust (bulk +/- corrections: miscount, damage found in a count, etc.) ----
     Route::get('stock-adjust', [StockAdjustController::class, 'index'])->name('stock-adjust.index');
     Route::post('stock-adjust', [StockAdjustController::class, 'store'])->name('stock-adjust.store');
 
     // ---- Ledger ----
     Route::get('stock-movements', [StockMovementController::class, 'index'])->name('stock-movements.index');
+
+    // ---- Stock reports (StockReportPolicy, checked in the controller) ----
+    Route::get('reports/stock', [StockReportController::class, 'index'])->name('reports.stock.index');
+    Route::get('reports/stock/export', [StockReportController::class, 'export'])->name('reports.stock.export');
+    Route::get('reports/stock/print', [StockReportController::class, 'print'])->name('reports.stock.print');
 
     // ---- Activity Logs ----
     Route::get('activity-logs', [ActivityLogController::class, 'index'])->name('activity-logs.index');
@@ -158,6 +173,25 @@ Route::middleware(['auth'])->group(function () {
     Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
     Route::post('notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.readAll');
     Route::post('notifications/{id}/read', [NotificationController::class, 'read'])->name('notifications.read');
+
+    // ---- Equipment (EquipmentPolicy, checked in the controller) ----
+    Route::get('equipment', [EquipmentController::class, 'index'])->name('equipment.index');
+    Route::post('equipment', [EquipmentController::class, 'store'])->name('equipment.store');
+    Route::put('equipment/{equipment}', [EquipmentController::class, 'update'])->name('equipment.update');
+    Route::delete('equipment/{equipment}', [EquipmentController::class, 'destroy'])->name('equipment.destroy');
+    Route::get('equipment/{equipment}/history', [EquipmentController::class, 'history'])->name('equipment.history');
+
+    Route::post('equipment/{equipment}/issue', [EquipmentController::class, 'issueToSite'])->name('equipment.issue');
+    Route::post('equipment/{equipment}/transfer', [EquipmentController::class, 'transfer'])->name('equipment.transfer');
+    Route::post('equipment/{equipment}/dispose', [EquipmentController::class, 'dispose'])->name('equipment.dispose');
+
+    Route::post('equipment/{equipment}/pull-out/request', [EquipmentController::class, 'requestPullOut'])->name('equipment.pullout.request');
+    Route::put('equipment/{equipment}/pull-out', [EquipmentController::class, 'updatePullOut'])->name('equipment.pullout.update');
+    Route::post('equipment/{equipment}/pull-out/complete', [EquipmentController::class, 'completePullOut'])->name('equipment.pullout.complete');
+    Route::post('equipment/{equipment}/pull-out/cancel', [EquipmentController::class, 'cancelPullOut'])->name('equipment.pullout.cancel');
+
+    Route::get('equipment-list', [EquipmentListController::class, 'index'])->name('equipment-list.index');
+    Route::get('equipment-ledger', [EquipmentLedgerController::class, 'index'])->name('equipment-ledger.index');
 });
 
 // Login / logout routes. Uncomment if you use Breeze or Fortify and the file exists:

@@ -11,8 +11,11 @@ use App\Models\PipelineStage;
 use App\Models\StockMovement;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\StockReport;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
+use App\Models\ItemPriceHistory;
+use App\Models\Equipment;
 
 class HandleInertiaRequests extends Middleware
 {
@@ -114,6 +117,22 @@ class HandleInertiaRequests extends Middleware
                         ->values(),
 
                     'view_delivery_receipts' => $user->can('delivery.view'),
+
+                    'view_stock_reports'   => (bool) $request->user()?->can('viewAny', StockReport::class),
+                    'export_stock_reports' => (bool) $request->user()?->can('export', StockReport::class),
+
+                    // Buying prices (ItemPricePolicy): sidebar link + list, set a new price.
+                    'view_prices' => $user->can('viewAny', ItemPriceHistory::class),
+                    'edit_prices' => $user->can('update', ItemPriceHistory::class),
+
+                    // Equipment (EquipmentPolicy): sidebar link + list, create, edit, delete, pull-outs.
+                    'view_equipment'    => $user->can('viewAny', Equipment::class),
+                    'create_equipment'  => $user->can('create', Equipment::class),
+                    'edit_equipment'    => $user->can('update', Equipment::class),
+                    'delete_equipment'  => $user->can('delete', Equipment::class),
+                    'pullout_equipment' => $user->can('pullOut', Equipment::class),
+
+                    'view_equipment_ledger' => $user->can('viewLedger', Equipment::class),
                 ] : null,
             ],
 

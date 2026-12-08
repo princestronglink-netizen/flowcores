@@ -10,7 +10,7 @@ use RuntimeException;
 /**
  * Delivery flow:
  *   issue()   -> creates a DR with the next series number. NO stock is deducted.
- *   confirm() -> signed copy uploaded: stock is deducted, units count as delivered.
+ *   confirm() -> stock is deducted, units count as delivered. The signed copy is uploaded afterwards.
  *   cancel()  -> voids a DR that is still pending. Its number is kept (never reused).
  *
  * Only one open (pending) DR is allowed per transaction.
@@ -28,7 +28,7 @@ class DeliveryReceiptService
             // Serialize DRs of the same transaction so two people can't put the same units on two DRs.
             Transaction::whereKey($transaction->id)->lockForUpdate()->first();
 
-            // NEW: only one open DR per transaction. Confirm or void it before creating another.
+            // Only one open DR per transaction. Confirm or void it before creating another.
             $open = Delivery::where('transaction_id', $transaction->id)
                 ->whereNotNull('dr_series')
                 ->where('is_return', false)
@@ -37,7 +37,7 @@ class DeliveryReceiptService
 
             if ($open) {
                 throw new RuntimeException(
-                    "DR {$open->dr_number} is still waiting for its signed copy. Confirm or void it before creating a new DR."
+                    "DR {$open->dr_number} is still waiting for confirmation. Confirm or void it before creating a new DR."
                 );
             }
 
@@ -73,9 +73,9 @@ class DeliveryReceiptService
                     throw new RuntimeException('One of the items is not on this transaction.');
                 }
 
-                $open = max(0, (int) $line->quantity - (int) $line->delivered_quantity - (int) $line->pending_quantity);
-                if ($qty > $open) {
-                    throw new RuntimeException("{$line->item_name}: only {$open} left to put on a DR.");
+                $left = max(0, (int) $line->quantity - (int) $line->delivered_quantity - (int) $line->pending_quantity);
+                if ($qty > $left) {
+                    throw new RuntimeException("{$line->item_name}: only {$left} left to put on a DR.");
                 }
 
                 if ($line->item_variant_id) {
@@ -83,7 +83,7 @@ class DeliveryReceiptService
                 }
             }
 
-            // Stock is only checked here, not deducted. It is deducted when the signed DR comes back.
+            // Stock is only checked here, not deducted. It is deducted when the DR is confirmed.
             foreach ($lines as $line) {
                 $need = $needByVariant[$line->item_variant_id] ?? 0;
                 if ($need > 0 && $line->variant && $line->variant->stock !== null && $need > (int) $line->variant->stock) {
@@ -117,14 +117,14 @@ class DeliveryReceiptService
         });
     }
 
-    /** The controller has already stored the signed file. */
-    public function confirm(Delivery $delivery, string $path, string $originalName, int $userId): Delivery
+    /** Confirm the DR: deduct stock and mark it delivered. The signed copy is uploaded later. */
+    public function confirm(Delivery $delivery, int $userId): Delivery
     {
-        return DB::transaction(function () use ($delivery, $path, $originalName, $userId) {
+        return DB::transaction(function () use ($delivery, $userId) {
             $d = Delivery::whereKey($delivery->id)->lockForUpdate()->firstOrFail();
 
             if ($d->status !== Delivery::STATUS_PENDING) {
-                throw new RuntimeException('This DR is not waiting for its signed copy.');
+                throw new RuntimeException('This DR is not waiting for confirmation.');
             }
 
             $transaction = $d->transaction;
@@ -138,8 +138,6 @@ class DeliveryReceiptService
 
             $d->update([
                 'status'       => Delivery::STATUS_DELIVERED,
-                'dr_file_path' => $path,
-                'dr_file_name' => $originalName,
                 'delivered_at' => now(),
                 'confirmed_at' => now(),
                 'confirmed_by' => $userId,
@@ -155,7 +153,7 @@ class DeliveryReceiptService
             $d = Delivery::whereKey($delivery->id)->lockForUpdate()->firstOrFail();
 
             if ($d->status !== Delivery::STATUS_PENDING) {
-                throw new RuntimeException('Only a DR that is not signed yet can be cancelled.');
+                throw new RuntimeException('Only a DR that is not confirmed yet can be cancelled.');
             }
 
             $d->update(['status' => Delivery::STATUS_CANCELLED, 'cancelled_at' => now()]);

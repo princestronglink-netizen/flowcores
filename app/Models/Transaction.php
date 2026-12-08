@@ -783,4 +783,14 @@ class Transaction extends Model
     {
         return $this->clientPurchaseOrders()->where('status', 'draft')->exists();
     }
+
+    /** DR numbers that were confirmed but still have no signed copy. */
+    public function drsMissingSignedCopy(): \Illuminate\Support\Collection
+    {
+        return $this->deliveries()
+            ->where('is_return', false)
+            ->where('status', \App\Models\Delivery::STATUS_DELIVERED)
+            ->whereNull('dr_file_path')
+            ->pluck('dr_number');
+    }
 }

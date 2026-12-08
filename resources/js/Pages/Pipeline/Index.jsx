@@ -6,11 +6,11 @@ import PipelineModal from '@/Components/Pipeline/PipelineModal';
 import DealResultOverlay from '@/Components/Pipeline/DealResultOverlay';
 import StockToast from '@/Components/Pipeline/StockToast';
 import DeliveryModal from '@/Components/Pipeline/DeliveryModal';
-import ConfirmDrModal from '@/Components/DeliveryReceipt/ConfirmDrModal';
 import MoveConfirmModal from '@/Components/Pipeline/MoveConfirmModal';
 import CardDetailModal from '@/Components/Pipeline/CardDetailModal';
 import BoardToolbar from '@/Components/Pipeline/BoardToolbar';
 import ConfirmDelete from '@/Components/ConfirmationModal/ConfirmDelete';
+import UploadDrModal from '@/Components/DeliveryReceipt/UploadDrModal';
 import ConfirmModal from '@/Components/ConfirmationModal/ConfirmModal';
 import { StageColumn, DealDropZone, OverlayCard, stageAccents, deliveryTotals, cardKey } from '@/Components/Pipeline/Board';
 import { buildCompletionChecks } from '@/Components/Pipeline/completionChecks';
@@ -31,8 +31,6 @@ function resolveResultMessage(transaction, status) {
 }
 
 // Per card kind: which routes to call, and which status word means "won" / "lost".
-// Transaction cards have no `kind`; quotation and PO cards do.
-// (Only transaction cards exist on the board now, so the other kinds are never hit.)
 const KINDS = {
     transaction: { stage: 'transactions.updateStage', status: 'transactions.updateStatus', won: 'won', lost: 'lost' },
     purchase_order: { stage: 'purchase-orders.updateStage', status: 'purchase-orders.updateStatus', won: 'received', lost: 'cancelled' },
@@ -44,8 +42,11 @@ const isTransaction = (t) => !t?.kind;
 const hasConfirmedPo = (t) => (t?.client_purchase_orders ?? []).some((c) => c.status === 'confirmed');
 
 // Once anything is delivered (even partially) the card can only move forward too.
-// Returning the goods (delivered back to 0) lifts this again.
 const hasDelivered = (t) => deliveryTotals(t).delivered > 0;
+
+// Confirmed DRs that still have no signed copy. The card can't go forward until this list is empty.
+const drsMissingFile = (t) =>
+    (t?.deliveries ?? []).filter((d) => !d.is_return && d.status === 'delivered' && !d.dr_file_url);
 
 /** Why this card can't go back, or null when it can. */
 const backBlockedReason = (t) => {
@@ -54,30 +55,16 @@ const backBlockedReason = (t) => {
     return null;
 };
 
-// `pipelines` defaults to [] so the page shows "No pipeline yet" instead of crashing
-// when the prop is missing (for example if another route renders this page without it).
 export default function Index({ pipelines = [] }) {
-    // PERMISSION: auth is added here
     const { flash, auth } = usePage().props;
 
-    // PERMISSION: can this user move cards INTO this stage? (admin gets every stage from the server)
     const canMoveTo = (stage) => Boolean(stage && auth?.can?.move_stage_ids?.includes(stage.id));
-
-    // CHANGED: can this user create / edit the pipeline and its stages?
     const canManagePipeline = Boolean(auth?.can?.manage_pipeline);
-
-    // PERMISSION: can this user see money amounts? (completion checks that compare amounts are skipped without it)
     const canViewAmounts = Boolean(auth?.can?.view_amounts);
-
-    // PERMISSION: who may close a deal as Done / Lost (the server checks this again)
     const canMarkDone = Boolean(auth?.can?.mark_done);
     const canMarkLost = Boolean(auth?.can?.mark_lost);
-
-    // PERMISSION: who may record deliveries / returns (the server checks this again)
     const canRecordDelivery = Boolean(auth?.can?.record_delivery);
     const canRecordReturn = Boolean(auth?.can?.record_return);
-
-    // PERMISSION: who may open the printable quotation (the server checks this again)
     const canPrintQuotation = Boolean(auth?.can?.print_quotation);
 
     const [isOpen, setIsOpen] = useState(false);
@@ -87,36 +74,32 @@ export default function Index({ pipelines = [] }) {
     const [pendingMove, setPendingMove] = useState(null);
     const [isMoving, setIsMoving] = useState(false);
 
-    // { id, mode: 'deliver' | 'return' | 'history' }. Transactions only. Only the id is stored so the modal reads fresh data.
     const [delivery, setDelivery] = useState(null);
 
-    // The unsigned DR whose signed copy is being uploaded from a card.
     const [confirmingDr, setConfirmingDr] = useState(null);
+    const [isConfirmingDr, setIsConfirmingDr] = useState(false);
 
-    // The unsigned DR waiting for the "Void DR" confirmation (null = dialog closed).
+    const [uploadingDr, setUploadingDr] = useState(null);
+
     const [voidingDr, setVoidingDr] = useState(null);
     const [isVoiding, setIsVoiding] = useState(false);
 
-    // cardKey of the card whose details are open. Only the key is stored so the modal reads fresh data.
     const [viewingKey, setViewingKey] = useState(null);
 
     const [resultEffect, setResultEffect] = useState(null);
 
-    // Toasts
     const [stockMessage, setStockMessage] = useState(null);
     const [stockWarning, setStockWarning] = useState(null);
     const [stockReturned, setStockReturned] = useState(null);
-    const [notice, setNotice] = useState(null); // "you can't do that" messages
+    const [notice, setNotice] = useState(null);
 
     const [activeItem, setActiveItem] = useState(null);
     const [activeStageId, setActiveStageId] = useState(null);
 
-    // Mobile stage tabs: the board row and the column currently in view.
     const boardRef = useRef(null);
     const [activeCol, setActiveCol] = useState(0);
     const tabsRef = useRef(null);
 
-    // Keep the highlighted tab centred in the tab bar while swiping between stages.
     useEffect(() => {
         const bar = tabsRef.current;
         const tab = bar?.children[activeCol];
@@ -124,7 +107,6 @@ export default function Index({ pipelines = [] }) {
         bar.scrollTo({ left: tab.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2, behavior: 'smooth' });
     }, [activeCol]);
 
-    // Board search / filter (display only: moves still use the full, unfiltered data)
     const [query, setQuery] = useState('');
     const [priorityFilter, setPriorityFilter] = useState('');
 
@@ -155,25 +137,22 @@ export default function Index({ pipelines = [] }) {
         if (flash?.stock_returned) setStockReturned(flash.stock_returned);
     }, [flash?.stock_returned]);
 
-    // One pipeline only.
     const selectedPipeline = pipelineList[0];
 
     const stages = [...(selectedPipeline?.stages ?? [])].sort((a, b) => a.sort_order - b.sort_order);
 
-    // Mobile stage tabs: highlight the column in view, and jump to a column when a tab is tapped.
     const onBoardScroll = (e) => {
         const el = e.currentTarget;
         const first = el.firstElementChild;
         if (!first) return;
         const lastIndex = Math.max(stages.length - 1, 0);
 
-        // At the far end the last column may not reach the left edge, so select it directly.
         if (el.scrollLeft > 0 && el.scrollLeft + el.clientWidth >= el.scrollWidth - 2) {
             setActiveCol(lastIndex);
             return;
         }
 
-        const step = first.offsetWidth + 12; // column width + gap
+        const step = first.offsetWidth + 12;
         setActiveCol(Math.min(lastIndex, Math.round(el.scrollLeft / step)));
     };
 
@@ -184,15 +163,12 @@ export default function Index({ pipelines = [] }) {
     const allCards = stages.flatMap((s) => s.transactions ?? []);
     const shownCards = allCards.filter(matchesFilter);
 
-    // The card (and its stage) shown in the detail modal.
     const viewing = viewingKey
         ? stages
               .flatMap((s) => (s.transactions ?? []).map((card) => ({ card, stage: s })))
               .find((x) => cardKey(x.card) === viewingKey) ?? null
         : null;
 
-    // No checking in the first stage, unless that stage is where the quotation is created
-    // (then the quotation total can be checked right where it is made).
     const viewingChecking = !(viewing?.stage?.is_initial && !viewing?.stage?.creates_quotation);
 
     // ---- Delivery modal data (transactions only) ----
@@ -205,23 +181,17 @@ export default function Index({ pipelines = [] }) {
         (s.transactions ?? []).some((t) => isTransaction(t) && t.id === delivery?.id)
     );
 
-    // A return only sends the card back if it is already past the delivery stage.
     const movesBackTo =
         delivery?.mode === 'return' && deliveryIndex >= 0 && txStageIndex > deliveryIndex
             ? stages[deliveryIndex].stage_name
             : null;
 
-    // PERMISSION: the one place that opens the delivery modal.
-    // Users without record_delivery / record_return never get the form (the server checks this again).
-    // 'history' is read-only, so it is always allowed.
     const openDelivery = (id, mode) => {
         if (mode === 'deliver' && !canRecordDelivery) return;
         if (mode === 'return' && !canRecordReturn) return;
         setDelivery({ id, mode });
     };
 
-    // Void an unsigned DR from a card. No stock was deducted for it.
-    // Opens the confirmation dialog; the request is sent from confirmVoidDr.
     const voidDr = (dr) => {
         if (!canRecordDelivery) return;
         setVoidingDr(dr);
@@ -246,10 +216,32 @@ export default function Index({ pipelines = [] }) {
         );
     };
 
-    // Every delivery button on a card comes here.
+    const confirmDr = () => {
+        if (!confirmingDr || isConfirmingDr) return;
+
+        router.post(
+            route('deliveries.confirm', confirmingDr.id),
+            {},
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onStart: () => setIsConfirmingDr(true),
+                onError: (errors) => setNotice(Object.values(errors)[0]),
+                onFinish: () => {
+                    setIsConfirmingDr(false);
+                    setConfirmingDr(null);
+                },
+            }
+        );
+    };
+
     const handleDeliveryAction = (transaction, action, dr) => {
         if (action === 'confirm-dr') {
             if (canRecordDelivery) setConfirmingDr(dr);
+            return;
+        }
+        if (action === 'upload-dr') {
+            if (canRecordDelivery) setUploadingDr(dr);
             return;
         }
         if (action === 'void-dr') {
@@ -259,17 +251,12 @@ export default function Index({ pipelines = [] }) {
         openDelivery(transaction.id, action);
     };
 
-    // Stages can't be skipped: while dragging, only the neighbouring stages accept a drop.
-    // Transactions can finish only from the final stage. Quotations and POs can finish from any stage.
-    // "Lost Deal" is always allowed (if the user has the permission). Quotations and POs can't enter the delivery stage.
     const activeIndex = stages.findIndex((s) => s.id === activeStageId);
     const isAllowedStage = (index) => {
         if (activeIndex === -1) return true;
         if (Math.abs(index - activeIndex) > 1) return false;
-        // Client PO confirmed or anything delivered: the card can only move forward.
         if (activeItem && index < activeIndex && backBlockedReason(activeItem)) return false;
         if (activeItem && !isTransaction(activeItem) && stages[index]?.deducts_stock) return false;
-        // PERMISSION: while dragging, stages the user can't move cards into are disabled
         if (index !== activeIndex && !canMoveTo(stages[index])) return false;
         return true;
     };
@@ -278,7 +265,6 @@ export default function Index({ pipelines = [] }) {
 
     const sensors = useSensors(
         useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
-        // Phones / tablets: press and hold to drag, so a normal swipe still scrolls the board.
         useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
     );
 
@@ -295,7 +281,7 @@ export default function Index({ pipelines = [] }) {
         if (card) {
             setActiveItem(card);
             setActiveStageId(stage.id);
-            navigator.vibrate?.(15); // short buzz so the user feels the card lift (where supported)
+            navigator.vibrate?.(15);
         }
     };
 
@@ -316,7 +302,6 @@ export default function Index({ pipelines = [] }) {
         const sourceIndex = stages.findIndex((s) => s.id === sourceStage.id);
         const { ordered, delivered } = deliveryTotals(transaction);
 
-        // PERMISSION: ignore Done / Lost drops the user isn't allowed to make (the server checks this again)
         if (overId === 'done' && !canMarkDone) {
             setNotice("You don't have permission to mark deals as Done.");
             return;
@@ -330,9 +315,6 @@ export default function Index({ pipelines = [] }) {
         if (overId === 'done' && isTx && sourceIndex !== stages.length - 1) return;
 
         if (overId === 'done' || overId === 'lost') {
-            // Done deals go through the completion checks first (final quotation, client PO,
-            // DR numbers + softcopies, and quotation ↔ PO ↔ delivered match on quantities and totals).
-            // The confirm button stays disabled until every check passes.
             const checks =
                 overId === 'done' && isTx
                     ? buildCompletionChecks(transaction, {
@@ -363,13 +345,11 @@ export default function Index({ pipelines = [] }) {
         const targetIndex = stages.findIndex((s) => s.id === targetStageId);
         if (!targetStage || Math.abs(targetIndex - sourceIndex) !== 1) return;
 
-        // Client PO confirmed or anything delivered: no going back (the server checks this again).
         if (targetIndex < sourceIndex && backBlockedReason(transaction)) {
             setNotice(backBlockedReason(transaction));
             return;
         }
 
-        // PERMISSION: ignore drops into a stage this user doesn't own (the server checks this again)
         if (!canMoveTo(targetStage)) {
             setNotice(`You don't have permission to move cards to ${targetStage.stage_name}.`);
             return;
@@ -381,9 +361,18 @@ export default function Index({ pipelines = [] }) {
         }
 
         // Same rules as the server, checked first so the user gets a clear message.
-        if (isTx && deliveryIndex >= 0) {
-            if (sourceIndex === deliveryIndex && targetIndex > sourceIndex && delivered < ordered) {
+        // From the delivery stage onward, moving forward needs: everything delivered AND every DR signed.
+        if (isTx && deliveryIndex >= 0 && sourceIndex >= deliveryIndex && targetIndex > sourceIndex) {
+            if (sourceIndex === deliveryIndex && delivered < ordered) {
                 setNotice('Deliver every item in full before moving past the delivery stage.');
+                return;
+            }
+
+            const missing = drsMissingFile(transaction);
+            if (missing.length > 0) {
+                setNotice(
+                    `Upload the signed copy of DR ${missing.map((d) => d.dr_number).join(', ')} before moving this card forward.`
+                );
                 return;
             }
         }
@@ -391,11 +380,9 @@ export default function Index({ pipelines = [] }) {
         setPendingMove({ type: 'stage', transaction, sourceStage, targetStage });
     };
 
-    // options = { restock, reason } from MoveConfirmModal; only used when a lost deal still has delivered items.
     const confirmMove = (options = {}) => {
         if (!pendingMove || isMoving) return;
 
-        // Never complete a deal while a check is failing (the modal also disables the button).
         if (pendingMove.type === 'status' && (pendingMove.checks ?? []).some((c) => !c.ok)) return;
 
         setIsMoving(true);
@@ -419,7 +406,6 @@ export default function Index({ pipelines = [] }) {
                                   }
                                 : stage
                         ),
-                        // the Done / Lost counters count transactions only
                         won_count: isTx && status === 'won' ? (pipeline.won_count ?? 0) + 1 : pipeline.won_count,
                         lost_count: isTx && status === 'lost' ? (pipeline.lost_count ?? 0) + 1 : pipeline.lost_count,
                     };
@@ -429,7 +415,7 @@ export default function Index({ pipelines = [] }) {
             router.patch(
                 route(k.status, transaction.id),
                 {
-                    status: k[status], // 'won' | 'lost' -> the right word for this record type
+                    status: k[status],
                     restock: options.restock ?? true,
                     reason: options.reason ?? null,
                 },
@@ -490,17 +476,12 @@ export default function Index({ pipelines = [] }) {
                         stages.findIndex((s) => s.id === sourceStage.id);
 
                     if (targetStage.deducts_stock) {
-                        // Moved into the delivery stage: open the delivery modal for convenience,
-                        // but only for users who may record deliveries (openDelivery checks this).
                         openDelivery(transaction.id, 'deliver');
                     } else if (movedForward && (targetStage.creates_quotation || targetStage.creates_client_po)) {
-                        // Moved forward into a quotation / client PO stage: open the card details,
-                        // which already show the generated quotation and client PO (with Confirm and Edit).
                         setViewingKey(cardKey(transaction));
                     }
                 },
                 onError: (errors) => {
-                    // The server refused (including "no permission"): put the card back and say why.
                     setPipelineList(pipelines ?? []);
                     setNotice(Object.values(errors)[0]);
                 },
@@ -518,13 +499,13 @@ export default function Index({ pipelines = [] }) {
     };
 
     const openCreate = () => {
-        if (!canManagePipeline) return; // CHANGED
+        if (!canManagePipeline) return;
         setEditingPipeline(null);
         setIsOpen(true);
     };
 
     const openEdit = (pipeline) => {
-        if (!canManagePipeline) return; // CHANGED
+        if (!canManagePipeline) return;
         setEditingPipeline(pipeline);
         setIsOpen(true);
     };
@@ -540,7 +521,6 @@ export default function Index({ pipelines = [] }) {
 
             <PageCard
                 toolbar={
-                    // CHANGED: the toolbar buttons only show for users who can manage the pipeline
                     canManagePipeline ? (
                         <PageToolbar>
                             {selectedPipeline ? (
@@ -561,7 +541,6 @@ export default function Index({ pipelines = [] }) {
             >
                 {pipelineList.length === 0 ? (
                     <p className="py-8 text-center text-sm text-muted-foreground">
-                        {/* CHANGED: don't tell users who can't create one to "create it" */}
                         {canManagePipeline
                             ? 'No pipeline yet. Create it to get started.'
                             : 'No pipeline yet. Ask an administrator to set it up.'}
@@ -577,7 +556,6 @@ export default function Index({ pipelines = [] }) {
                             total={allCards.length}
                         />
 
-                        {/* Phones only: stage tabs */}
                         <div className="shrink-0 sm:hidden">
                             <div
                                 ref={tabsRef}
@@ -621,7 +599,6 @@ export default function Index({ pipelines = [] }) {
                                 ref={boardRef}
                                 onScroll={onBoardScroll}
                                 className={`flex min-h-0 w-full min-w-0 flex-1 items-stretch gap-3 overflow-x-auto overscroll-x-contain [scrollbar-width:none] sm:snap-none sm:gap-4 sm:pb-1 sm:[scrollbar-width:auto] max-sm:[&::-webkit-scrollbar]:hidden ${
-                                    // snapping is off while dragging so the board can auto-scroll to the next stage
                                     activeItem ? 'snap-none' : 'snap-x snap-mandatory'
                                 }`}
                             >
@@ -660,7 +637,6 @@ export default function Index({ pipelines = [] }) {
                 )}
             </PageCard>
 
-            {/* CHANGED: the modal is only mounted for users who can manage the pipeline */}
             {canManagePipeline && <PipelineModal show={isOpen} onClose={closeModal} pipeline={editingPipeline} />}
 
             <ConfirmDelete
@@ -686,6 +662,10 @@ export default function Index({ pipelines = [] }) {
                 stageName={viewing?.stage.stage_name}
                 checking={viewingChecking}
                 isFirstStage={Boolean(viewing?.stage?.is_initial)}
+                onUploadDr={(dr) => {
+                    setViewingKey(null);
+                    setUploadingDr(dr);
+                }}
                 onClose={() => setViewingKey(null)}
             />
 
@@ -704,7 +684,19 @@ export default function Index({ pipelines = [] }) {
 
             <StockToast message={notice} title="Can't do that" tone="warning" onClose={() => setNotice(null)} />
 
-            <ConfirmDrModal delivery={confirmingDr} onClose={() => setConfirmingDr(null)} />
+            <ConfirmModal
+                show={Boolean(confirmingDr)}
+                onClose={() => !isConfirmingDr && setConfirmingDr(null)}
+                onConfirm={confirmDr}
+                title={`Confirm delivery of DR ${confirmingDr?.dr_number ?? ''}?`}
+                description={`${confirmingDr?.units ?? ''} unit(s) will be marked as delivered and deducted from stock. You can upload the signed DR afterwards.`}
+                confirmLabel={isConfirmingDr ? 'Confirming…' : 'Confirm delivery'}
+                cancelLabel="Cancel"
+                variant="brand"
+                processing={isConfirmingDr}
+            />
+
+            <UploadDrModal delivery={uploadingDr} onClose={() => setUploadingDr(null)} />
 
             <ConfirmModal
                 show={Boolean(voidingDr)}

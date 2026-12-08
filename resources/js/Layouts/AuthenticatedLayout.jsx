@@ -1,6 +1,8 @@
 import { Link, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import {
+    ArrowRightLeft,
+    Boxes,
     Building2,
     ClipboardList,
     FileText,
@@ -21,6 +23,9 @@ import {
     Users,
     X,
     Truck,
+    Coins,
+    FileDown,
+    Wrench,
 } from 'lucide-react';
 import NotificationBell from '@/Components/NotificationBell';
 
@@ -28,17 +33,31 @@ const LOGO_URL = '/images/flowcore-logo.png';
 const STORAGE_KEY = 'flowcore:sidebar-collapsed';
 
 // `needs`: a key of auth.can that must be true for the link to show.
+// `needs`: a key of auth.can that must be true for the link to show.
 const navGroups = [
     {
         label: 'Workspace',
         items: [
             { name: 'Dashboard', route: 'dashboard', icon: LayoutGrid },
+            { name: 'Pipelines', route: 'pipelines.index', icon: GitBranch, needs: 'view_pipeline' },
+        ],
+    },
+    {
+        label: 'Sales',
+        items: [
+            { name: 'Clients', route: 'clients.index', icon: Building2, needs: 'view_clients' },
+            { name: 'Transactions', route: 'transactions.index', icon: Receipt, needs: 'view_transactions' },
             { name: 'Quotations', route: 'quotations.index', icon: FileText, needs: 'view_quotations' },
             { name: 'Client POs', route: 'client-purchase-orders.index', icon: ClipboardList, needs: 'view_client_pos' },
-            { name: 'Transactions', route: 'transactions.index', icon: Receipt, needs: 'view_transactions' },
-            { name: 'Pipelines', route: 'pipelines.index', icon: GitBranch, needs: 'view_pipeline' },
-            { name: 'Clients', route: 'clients.index', icon: Building2, needs: 'view_clients' },
+        ],
+    },
+    {
+        label: 'Fulfillment',
+        items: [
             { name: 'Delivery receipts', route: 'delivery-receipts.index', icon: Truck, needs: 'view_delivery_receipts' },
+            { name: 'Equipment board', route: 'equipment.index', icon: Wrench, needs: 'view_equipment' },
+            { name: 'Equipment list', route: 'equipment-list.index', icon: Boxes, needs: 'view_equipment' },
+            { name: 'Equipment ledger', route: 'equipment-ledger.index', icon: ArrowRightLeft, needs: 'view_equipment_ledger' },
         ],
     },
     {
@@ -48,6 +67,8 @@ const navGroups = [
             { name: 'Categories', route: 'categories.index', icon: Tags, needs: 'view_categories' },
             { name: 'Stock in', route: 'stock-in.index', icon: PackagePlus, needs: 'stock_in' },
             { name: 'Stock ledger', route: 'stock-movements.index', icon: ScrollText, needs: 'view_stock_ledger' },
+            { name: 'Price tracker', route: 'item-prices.index', icon: Coins, needs: 'stock_in' },
+            { name: 'Stock reports', route: 'reports.stock.index', icon: FileDown, needs: 'view_stock_reports' },
         ],
     },
     {
@@ -85,7 +106,7 @@ function SidebarContent({ user, can, onNavigate, collapsed = false }) {
             </div>
 
             {/* Nav */}
-            <nav className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 [scrollbar-width:thin]">
+            <nav className="no-scrollbar flex-1 overflow-y-auto overflow-x-hidden px-3 py-4">
                 {groups.map((group, gi) => (
                     <div key={group.label} className={cx(gi > 0 && 'mt-6')}>
                         {collapsed ? (

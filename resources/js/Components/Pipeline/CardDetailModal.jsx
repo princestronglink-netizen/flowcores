@@ -3,7 +3,7 @@ import Modal from '@/Components/Modal';
 import { Link } from '@inertiajs/react';
 import ConfirmClientPoModal from '@/Components/ClientPurchaseOrder/ConfirmClientPoModal';
 import { Button } from '@/Components/ui/Button';
-import { AlertTriangle, Check, CheckCircle2, FileText, Paperclip, Pencil, Receipt } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, FileText, Paperclip, Pencil, Receipt, Upload } from 'lucide-react';
 import { currency, useCan, useCanViewAmounts, stageDeadline } from './Board';
 import { PriorityPill, cx } from '@/Components/ui/kit';
 
@@ -358,8 +358,14 @@ function CrossCheckTable({ item, cpos, canViewAmounts, checking = true, isFirstS
     );
 }
 
-/** Delivery receipts only (DR number, print link, signed file). Cancelled DRs are hidden. Quantities are already in the table above. */
-function DeliveryReceipts({ item }) {
+/**
+ * Delivery receipts only (DR number, print link, signed file). Cancelled DRs are hidden.
+ * Any DR that is no longer pending and has no file shows "Signed copy not uploaded" and an Upload DR button.
+ * Quantities are already in the table above.
+ */
+function DeliveryReceipts({ item, onUploadDr }) {
+    const mayDeliver = useCan('record_delivery');
+
     const withDr = (item.deliveries ?? []).filter(
         (d) => !d.is_return && d.status !== 'cancelled' && (d.dr_number || d.dr_file_url),
     );
@@ -384,7 +390,7 @@ function DeliveryReceipts({ item }) {
                         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                             {d.status === 'pending' && (
                                 <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-700">
-                                    Waiting for signed copy
+                                    Waiting for confirmation
                                 </span>
                             )}
                             {d.dr_print_url && (
@@ -408,7 +414,22 @@ function DeliveryReceipts({ item }) {
                                     <span className="truncate">{d.dr_file_name ?? 'View DR'}</span>
                                 </a>
                             ) : (
-                                d.status !== 'pending' && <span className="text-slate-500">no file</span>
+                                d.status !== 'pending' && (
+                                    <>
+                                        <span className="rounded-full bg-sky-100 px-2 py-0.5 font-medium text-sky-700">
+                                            Signed copy not uploaded
+                                        </span>
+                                        {mayDeliver && onUploadDr && (
+                                            <button
+                                                type="button"
+                                                onClick={() => onUploadDr(d)}
+                                                className="inline-flex items-center gap-1 py-1 font-medium text-[#1b4a7d] hover:underline"
+                                            >
+                                                <Upload className="size-3 shrink-0" /> Upload DR
+                                            </button>
+                                        )}
+                                    </>
+                                )
                             )}
                         </span>
                     </li>
@@ -434,7 +455,7 @@ function StageDue({ item, stage }) {
     );
 }
 
-function TransactionBody({ item, stage, stageName, canViewAmounts, checking, isFirstStage }) {
+function TransactionBody({ item, stage, stageName, canViewAmounts, checking, isFirstStage, onUploadDr }) {
     // Only a CONFIRMED client PO appears in the cross-check table. Drafts still show in the strip above (to Confirm / Edit).
     const cpos = (item.client_purchase_orders ?? []).filter((c) => c.status === 'confirmed');
     const hasPricing = canViewAmounts && (num(item.markup_percent) > 0 || num(item.vat_percent) > 0);
@@ -473,7 +494,7 @@ function TransactionBody({ item, stage, stageName, canViewAmounts, checking, isF
                 isFirstStage={isFirstStage}
             />
 
-            <DeliveryReceipts item={item} />
+            <DeliveryReceipts item={item} onUploadDr={onUploadDr} />
 
             {/* ---------- Remarks + totals ---------- */}
             {(item.remarks || hasPricing) && (
@@ -500,6 +521,7 @@ function TransactionBody({ item, stage, stageName, canViewAmounts, checking, isF
  * stageName = the name of that stage.
  * checking = false in the first stage (no cross-check there), unless that stage is where the quotation is created.
  * isFirstStage = true when the card is in the first (initial) stage: the table is then called "Transaction", not "Quotation".
+ * onUploadDr = called with a delivered DR when the user clicks "Upload DR".
  */
 export default function CardDetailModal({
     item,
@@ -507,6 +529,7 @@ export default function CardDetailModal({
     stageName,
     checking = true,
     isFirstStage = false,
+    onUploadDr,
     onClose,
 }) {
     const canViewAmounts = useCanViewAmounts();
@@ -581,6 +604,7 @@ export default function CardDetailModal({
                                 canViewAmounts={canViewAmounts}
                                 checking={checking}
                                 isFirstStage={isFirstStage}
+                                onUploadDr={onUploadDr}
                             />
                         </div>
                     </div>

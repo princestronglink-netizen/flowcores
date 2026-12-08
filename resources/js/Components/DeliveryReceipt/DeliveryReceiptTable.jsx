@@ -4,17 +4,17 @@ import ActionMenu from '@/Components/ActionMenu';
 import ConfirmModal from '@/Components/ConfirmationModal/ConfirmModal';
 import { EmptyState, Pill } from '@/Components/Index';
 import { router } from '@inertiajs/react';
-import { FileCheck2, Paperclip, Printer, Ban } from 'lucide-react';
+import { FileCheck2, Paperclip, Printer, Ban, Upload } from 'lucide-react';
 
 const STATUS = {
-    pending: { label: 'Waiting for signed copy', tone: 'amber' },
+    pending: { label: 'Waiting for confirmation', tone: 'amber' },
     delivered: { label: 'Delivered', tone: 'sky' },
     cancelled: { label: 'Void', tone: 'slate' },
 };
 
 const fmt = (v) => (v ? new Date(v).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '—');
 
-export default function DeliveryReceiptTable({ rows, canPrint, canConfirm, onConfirm, emptyTitle, emptyHint }) {
+export default function DeliveryReceiptTable({ rows, canPrint, canConfirm, onConfirm, onUploadFile, emptyTitle, emptyHint }) {
     // The DR waiting for the "Void DR" confirmation (null = dialog closed).
     const [voiding, setVoiding] = useState(null);
     const [processing, setProcessing] = useState(false);
@@ -35,15 +35,25 @@ export default function DeliveryReceiptTable({ rows, canPrint, canConfirm, onCon
 
     /**
      * Menu items for one DR (shown in a dropdown on both layouts).
-     * Confirm and Void only apply while the DR is waiting for its signed copy.
+     * Confirm and Void only apply while the DR is waiting for confirmation.
+     * Upload / Replace signed copy applies once the DR is delivered.
      * Print and Signed copy open in a new tab. Void is last, in red.
      */
     const buildActions = (d) => {
         const items = [];
         const pending = d.status === 'pending' && canConfirm;
+        const delivered = d.status === 'delivered' && canConfirm;
 
         if (pending) {
-            items.push({ key: 'confirm', label: 'Confirm with signed copy', icon: FileCheck2, onClick: () => onConfirm(d) });
+            items.push({ key: 'confirm', label: 'Confirm delivery', icon: FileCheck2, onClick: () => onConfirm({ ...d, units: d.units }) });
+        }
+        if (delivered) {
+            items.push({
+                key: 'upload',
+                label: d.dr_file_url ? 'Replace signed copy' : 'Upload signed copy',
+                icon: Upload,
+                onClick: () => onUploadFile?.(d),
+            });
         }
         if (canPrint && d.status !== 'cancelled' && d.dr_print_url) {
             items.push({ key: 'print', label: 'Print DR', icon: Printer, href: d.dr_print_url, external: true });
@@ -64,6 +74,9 @@ export default function DeliveryReceiptTable({ rows, canPrint, canConfirm, onCon
 
         return items;
     };
+
+    /** Delivered but the signed copy is still missing. */
+    const needsFile = (d) => d.status === 'delivered' && !d.dr_file_url;
 
     return (
         <>
@@ -86,7 +99,10 @@ export default function DeliveryReceiptTable({ rows, canPrint, canConfirm, onCon
                                             <p className="font-semibold tabular-nums text-slate-900">DR {d.dr_number}</p>
                                             <p className="break-words text-xs text-slate-500">{d.transaction?.name}</p>
                                         </div>
-                                        <Pill tone={s.tone}>{s.label}</Pill>
+                                        <div className="flex shrink-0 flex-col items-end gap-1">
+                                            <Pill tone={s.tone}>{s.label}</Pill>
+                                            {needsFile(d) && <Pill tone="amber">No signed copy</Pill>}
+                                        </div>
                                     </div>
 
                                     <dl className="mt-3 space-y-1.5 text-sm">
@@ -158,7 +174,10 @@ export default function DeliveryReceiptTable({ rows, canPrint, canConfirm, onCon
                                         <TableCell className="text-right tabular-nums">{d.units ?? 0}</TableCell>
                                         <TableCell>{fmt(d.delivered_at)}</TableCell>
                                         <TableCell>
-                                            <Pill tone={s.tone}>{s.label}</Pill>
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <Pill tone={s.tone}>{s.label}</Pill>
+                                                {needsFile(d) && <Pill tone="amber">No signed copy</Pill>}
+                                            </div>
                                         </TableCell>
                                         <TableCell>
                                             <div className="flex justify-end">

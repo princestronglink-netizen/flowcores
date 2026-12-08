@@ -6,6 +6,7 @@ use App\Exceptions\InsufficientStockException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use App\Models\ItemPriceHistory;
 
 class ItemVariant extends Model
 {
@@ -22,7 +23,9 @@ class ItemVariant extends Model
     /** Extra days of cover as a buffer against demand spikes or late deliveries. */
     public const SAFETY_STOCK_DAYS = 3;
 
-    protected $fillable = ['item_brand_id', 'unit_of_measure', 'size', 'stock'];
+    protected $fillable = ['item_brand_id', 'unit_of_measure', 'size', 'stock', 'buying_price'];
+
+    protected $casts = ['buying_price' => 'decimal:2'];
 
     /** Sent to the frontend with every variant, so badges need no extra queries. */
     protected $appends = ['label', 'stock_status', 'demand', 'avg_daily_demand', 'reorder_point'];
@@ -166,6 +169,39 @@ class ItemVariant extends Model
             'reference'      => $ctx['reference'] ?? null,
             'reason'         => $ctx['reason'] ?? null,
             'note'           => $ctx['note'] ?? null,
+        ]);
+    }
+
+    public function priceHistories(): HasMany
+    {
+        return $this->hasMany(ItemPriceHistory::class);
+    }
+
+    /**
+     * Make $price the ACTIVE buying price. The previous active row is closed (ended_at)
+     * and kept as history. Returns null when the price did not change.
+     * Call inside a DB transaction on a row locked with lockForUpdate().
+     */
+    public function setBuyingPrice(float|int|string $price, string $source, array $ctx = []): ?ItemPriceHistory
+    {
+        $price = round((float) $price, 2);
+
+        if ($this->buying_price !== null && round((float) $this->buying_price, 2) === $price) {
+            return null;
+        }
+
+        $now = now();
+
+        $this->priceHistories()->whereNull('ended_at')->update(['ended_at' => $now]);
+        $this->update(['buying_price' => $price]);
+
+        return $this->priceHistories()->create([
+            'price'            => $price,
+            'started_at'       => $now,
+            'source'           => $source,
+            'stock_receipt_id' => $ctx['stock_receipt_id'] ?? null,
+            'user_id'          => $ctx['user_id'] ?? null,
+            'note'             => $ctx['note'] ?? null,
         ]);
     }
 }

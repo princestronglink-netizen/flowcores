@@ -1,6 +1,6 @@
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { usePage } from '@inertiajs/react';
-import { AlertTriangle, Ban, CheckCircle2, FileCheck2, History, Inbox, Printer, Truck, Undo2, XCircle } from 'lucide-react';
+import { AlertTriangle, Ban, CheckCircle2, FileCheck2, History, Inbox, Printer, Truck, Undo2, Upload, XCircle } from 'lucide-react';
 import { cx, priorityMeta } from '@/Components/ui/kit';
 
 /* Visual parts of the pipeline board. Drag/drop and move logic stays in Pages/Pipeline/Index.jsx. */
@@ -178,17 +178,23 @@ function DeliveryProgress({ ordered, delivered }) {
 }
 
 /**
- * Unsigned DRs of a card, each with Print, Confirm (upload the signed copy) and Void.
- * PERMISSION (the server checks again): Confirm / Void need auth.can.record_delivery.
+ * DRs of a card that need action:
+ *   pending DR                       -> Print, Confirm (deducts stock), Void
+ *   confirmed DR without signed file -> Upload DR
+ * PERMISSION (the server checks again): Confirm / Void / Upload need auth.can.record_delivery.
  */
 function PendingDrs({ item, onDeliveryAction }) {
     const mayDeliver = useCan('record_delivery');
-    const pendingDrs = (item.deliveries ?? []).filter((d) => !d.is_return && d.status === 'pending');
-    if (pendingDrs.length === 0) return null;
+    const drs = (item.deliveries ?? []).filter((d) => !d.is_return);
+    const pendingDrs = drs.filter((d) => d.status === 'pending');
+    // Any DR that is no longer pending, not void, and has no signed copy yet.
+    const needFile = drs.filter((d) => d.status !== 'pending' && d.status !== 'cancelled' && !d.dr_file_url);
+    if (pendingDrs.length === 0 && needFile.length === 0) return null;
 
     // Bigger tap targets on phones, compact on larger screens.
     const icon =
         'flex size-9 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 sm:size-6';
+    const unitsOf = (d) => (d.items ?? []).reduce((s, i) => s + Number(i.quantity ?? 0), 0);
 
     return (
         // Clicks, touches and key presses in here must not drag or open the card.
@@ -201,11 +207,11 @@ function PendingDrs({ item, onDeliveryAction }) {
             onClick={(e) => e.stopPropagation()}
         >
             {pendingDrs.map((d) => {
-                const units = (d.items ?? []).reduce((s, i) => s + Number(i.quantity ?? 0), 0);
+                const units = unitsOf(d);
 
                 return (
                     <li key={d.id} className="flex items-center gap-1 rounded bg-amber-50 py-1 pl-2 pr-1 ring-1 ring-amber-200">
-                        <span className="min-w-0 flex-1 truncate text-[11px] text-amber-800" title="Waiting for signed copy">
+                        <span className="min-w-0 flex-1 truncate text-[11px] text-amber-800" title="Waiting for confirmation">
                             DR <b className="tabular-nums">{d.dr_number}</b> · {units} {units === 1 ? 'unit' : 'units'}
                         </span>
                         {d.dr_print_url && (
@@ -226,7 +232,7 @@ function PendingDrs({ item, onDeliveryAction }) {
                                     type="button"
                                     onClick={() => onDeliveryAction(item, 'confirm-dr', { ...d, units })}
                                     className="flex h-9 items-center gap-1 rounded bg-[#667292] px-2.5 text-xs font-medium text-white hover:bg-[#3a4157] sm:h-6 sm:px-1.5 sm:text-[11px]"
-                                    title="Upload the signed DR"
+                                    title="Confirm delivery and deduct stock"
                                 >
                                     <FileCheck2 className="size-3.5 sm:size-3" /> Confirm
                                 </button>
@@ -244,6 +250,24 @@ function PendingDrs({ item, onDeliveryAction }) {
                     </li>
                 );
             })}
+
+            {needFile.map((d) => (
+                <li key={d.id} className="flex items-center gap-1 rounded bg-sky-50 py-1 pl-2 pr-1 ring-1 ring-sky-200">
+                    <span className="min-w-0 flex-1 truncate text-[11px] text-sky-800" title="Delivered, signed copy not uploaded yet">
+                        DR <b className="tabular-nums">{d.dr_number}</b> · delivered, no signed copy
+                    </span>
+                    {mayDeliver && (
+                        <button
+                            type="button"
+                            onClick={() => onDeliveryAction(item, 'upload-dr', d)}
+                            className="flex h-9 items-center gap-1 rounded bg-[#667292] px-2.5 text-xs font-medium text-white hover:bg-[#3a4157] sm:h-6 sm:px-1.5 sm:text-[11px]"
+                            title="Upload the signed DR"
+                        >
+                            <Upload className="size-3.5 sm:size-3" /> Upload DR
+                        </button>
+                    )}
+                </li>
+            ))}
         </ul>
     );
 }

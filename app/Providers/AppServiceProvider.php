@@ -30,6 +30,12 @@ use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
 use App\Observers\ClientPurchaseOrderObserver;
 use App\Observers\TransactionObserver;
+use App\Models\ItemPriceHistory;
+use App\Policies\ItemPricePolicy;
+use App\Services\StockReport;
+use App\Policies\StockReportPolicy;
+use App\Models\Equipment;
+use App\Policies\EquipmentPolicy;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -52,6 +58,9 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(StockMovement::class, StockMovementPolicy::class);
         Gate::policy(Transaction::class, TransactionPolicy::class);
         Gate::policy(User::class, UserPolicy::class);
+        Gate::policy(StockReport::class, StockReportPolicy::class);
+        Gate::policy(ItemPriceHistory::class, ItemPricePolicy::class);
+        Gate::policy(Equipment::class, EquipmentPolicy::class);
 
         /* --------------------------- Activity log --------------------------- */
         Event::listen(Login::class, fn ($e) => ActivityLog::record(

@@ -94,7 +94,7 @@ export function buildCompletionChecks(tx, { needQuotation, needPo, needDelivery,
         deliveries.forEach((d) => {
             const when = fmtDate(d.delivered_at);
             if (!String(d.dr_number ?? '').trim()) problems.push(`Delivery on ${when} has no DR number.`);
-            if (!d.dr_file_url) problems.push(`Delivery on ${when}${d.dr_number ? ` (DR ${d.dr_number})` : ''} has no DR softcopy.`);
+            if (!d.dr_file_url) problems.push(`Delivery on ${when}${d.dr_number ? ` (DR ${d.dr_number})` : ''}: signed copy not uploaded yet.`);
         });
 
         checks.push({
