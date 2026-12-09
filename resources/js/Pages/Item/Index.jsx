@@ -134,7 +134,6 @@ export default function Index({ items: paginator, categories = [], counts, filte
                                 onChange={(v) => setFilter('category', v)}
                             >
                                 <option value="">All categories</option>
-                                <option value="none">Uncategorized</option>
                                 {categories.map((c) => (
                                     <option key={c.id} value={c.id}>{c.category_name}</option>
                                 ))}

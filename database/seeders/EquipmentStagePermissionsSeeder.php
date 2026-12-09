@@ -15,23 +15,29 @@ class EquipmentStagePermissionsSeeder extends Seeder
 {
     public function run(): void
     {
+        $guard = 'web'; // use your guard name if it is not "web"
+
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-        $names = collect(['stock', 'client', 'needs', 'service', 'disposal', 'disposed'])
-            ->map(fn ($c) => "equipment.stage.{$c}.move");
+        // 1) Create the permissions and keep the model objects.
+        $perms = collect(['stock', 'client', 'needs', 'service', 'disposal', 'disposed'])
+            ->map(fn ($c) => Permission::findOrCreate("equipment.stage.{$c}.move", $guard));
 
-        foreach ($names as $name) {
-            Permission::findOrCreate($name, 'web'); // use your guard name if it is not "web"
-        }
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-        // Who gets what. Edit this list. Roles that do not exist are skipped.
+        // 2) Who gets what. Edit this list. Roles that do not exist are skipped.
         $grants = [
-            'super_admin' => $names->all(),
-            // 'warehouse' => ['equipment.stage.stock.move', 'equipment.stage.client.move', 'equipment.stage.needs.move'],
+            'super_admin' => $perms->all(),
+            // 'warehouse' => $perms->whereIn('name', [
+            //     'equipment.stage.stock.move',
+            //     'equipment.stage.client.move',
+            //     'equipment.stage.needs.move',
+            // ])->all(),
         ];
 
-        foreach ($grants as $role => $perms) {
-            Role::where('name', $role)->first()?->givePermissionTo($perms);
+        foreach ($grants as $roleName => $list) {
+            Role::where('name', $roleName)->where('guard_name', $guard)->first()
+                ?->givePermissionTo($list);
         }
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
