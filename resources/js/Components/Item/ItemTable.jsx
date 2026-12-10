@@ -29,13 +29,11 @@ function SortHead({ column, label, sort, onSort, className, right }) {
     );
 }
 
-/** Everything one row needs, computed once so cards and table agree. */
 function describe({ item, total, needs }) {
-    const multiBrand = item.brands.length > 1;
     const chips = item.brands.flatMap((b) =>
         b.variants.map((v) => ({
             id: v.id,
-            label: multiBrand ? `${b.brand_name} ${specOf(v)}` : specOf(v),
+            label: `${b.brand_name} ${specOf(v)}`,
             stock: stockOf(v),
             status: statusOf(v),
         })),
@@ -106,6 +104,7 @@ export default function ItemTable({ rows, canEdit, canDelete, openIds, onToggle,
                                             <span className="block break-words font-semibold text-slate-900">{item.item_name}</span>
                                             <span className="mt-0.5 block text-xs text-slate-500">
                                                 {item.category?.category_name ?? 'Uncategorized'}
+                                                {item.brands.length > 0 && ` · ${item.brands.map((b) => b.brand_name).join(', ')}`}
                                             </span>
                                         </span>
                                         <span className="flex shrink-0 items-center gap-1.5">

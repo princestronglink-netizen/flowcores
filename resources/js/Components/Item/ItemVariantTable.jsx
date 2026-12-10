@@ -10,7 +10,6 @@ const REORDER_HINT = 'Reorder when stock reaches this level. Based on 30-day ave
 
 /** The sizes of one item (shown when its row is expanded). */
 export default function ItemVariantTable({ item, variants, total, canEdit }) {
-    const multiBrand = item.brands.length > 1;
 
     return (
         <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
@@ -28,9 +27,7 @@ export default function ItemVariantTable({ item, variants, total, canEdit }) {
                     <div className="border-t border-slate-100 md:hidden">
                         {item.brands.map((b) => (
                             <div key={b.id}>
-                                {multiBrand && (
                                     <p className="bg-slate-50 px-4 py-1.5 text-xs font-semibold text-slate-600">{b.brand_name}</p>
-                                )}
                                 <ul className="divide-y divide-slate-100">
                                     {b.variants.map((v) => {
                                         const st = statusOf(v);
@@ -79,13 +76,11 @@ export default function ItemVariantTable({ item, variants, total, canEdit }) {
                             <TableBody>
                                 {item.brands.map((b) => (
                                     <Fragment key={b.id}>
-                                        {multiBrand && (
                                             <TableRow className="bg-slate-50 hover:bg-slate-50">
                                                 <TableCell colSpan={4} className="py-1.5 text-xs font-semibold text-slate-600">
                                                     {b.brand_name}
                                                 </TableCell>
                                             </TableRow>
-                                        )}
                                         {b.variants.map((v) => {
                                             const st = statusOf(v);
                                             return (
