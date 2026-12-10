@@ -20,6 +20,9 @@ class EquipmentPolicy
     public function update(User $user): bool  { return $user->can('equipment.edit'); }
     public function delete(User $user): bool  { return $user->can('equipment.delete'); }
 
+    /** Request, complete and cancel pull-outs. */
+    public function pullOut(User $user): bool { return $user->can('equipment.pullout'); }
+
     /** See the Equipment ledger (every movement of every unit). */
     public function viewLedger(User $user): bool { return $user->can('equipment.ledger'); }
 

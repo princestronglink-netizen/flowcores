@@ -75,6 +75,10 @@ class PermissionSeeder extends Seeder
             'stock.in',
             'stock.adjust',
 
+            // Buying prices: see the tracker and history / set a new price by hand.
+            'price.view',
+            'price.edit',
+
             // Stock reports: view on screen / download CSV and print.
             'report.view',
             'report.export',
