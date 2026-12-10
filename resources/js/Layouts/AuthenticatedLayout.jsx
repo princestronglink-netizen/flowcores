@@ -33,7 +33,6 @@ const LOGO_URL = '/images/flowcore-logo.png';
 const STORAGE_KEY = 'flowcore:sidebar-collapsed';
 
 // `needs`: a key of auth.can that must be true for the link to show.
-// `needs`: a key of auth.can that must be true for the link to show.
 const navGroups = [
     {
         label: 'Workspace',
@@ -67,7 +66,7 @@ const navGroups = [
             { name: 'Categories', route: 'categories.index', icon: Tags, needs: 'view_categories' },
             { name: 'Stock in', route: 'stock-in.index', icon: PackagePlus, needs: 'stock_in' },
             { name: 'Stock ledger', route: 'stock-movements.index', icon: ScrollText, needs: 'view_stock_ledger' },
-            { name: 'Price tracker', route: 'item-prices.index', icon: Coins, needs: 'stock_in' },
+            { name: 'Price tracker', route: 'item-prices.index', icon: Coins, needs: 'view_prices' },
             { name: 'Stock reports', route: 'reports.stock.index', icon: FileDown, needs: 'view_stock_reports' },
         ],
     },
