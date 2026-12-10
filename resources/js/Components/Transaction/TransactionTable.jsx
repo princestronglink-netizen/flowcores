@@ -9,6 +9,15 @@ const TONE = { open: 'sky', won: 'emerald', lost: 'red' };
 // billed_on is a plain date (YYYY-MM-DD): add a time so it isn't shifted by the timezone.
 const formatDay = (v) => new Date(`${v}T00:00:00`).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
+/**
+ * "Item · Variant" for one line, so two sizes of the same item look different.
+ * Uses the saved variant_name, or the live variant label when the line has no saved name.
+ */
+const lineText = (i) =>
+    [i.item_name, i.variant_name ?? i.variant?.label]
+        .filter((v) => v && v !== '—')
+        .join(' · ');
+
 /** "Billed <date>" / "Not billed" line, shared by the table and the mobile cards. */
 function BillingLine({ t }) {
     if (t.status !== 'won') return null;
@@ -110,7 +119,7 @@ export default function TransactionTable({
 
                                 <p className="mt-2 line-clamp-2 text-xs text-slate-500">
                                     {t.items?.length ?? 0} {(t.items?.length ?? 0) === 1 ? 'item' : 'items'}
-                                    {(t.items ?? []).length > 0 && ` · ${(t.items ?? []).map((i) => i.item_name).join(', ')}`}
+                                    {(t.items ?? []).length > 0 && ` · ${(t.items ?? []).map(lineText).join(', ')}`}
                                     {t.pipeline?.pipeline_name && ` · ${t.pipeline.pipeline_name}`}
                                 </p>
 
@@ -154,9 +163,11 @@ export default function TransactionTable({
                                         <p className="font-medium text-slate-900">{t.name || '—'}</p>
                                         <p
                                             className="max-w-xs truncate text-xs text-slate-500"
-                                            title={(t.items ?? []).map((i) => `${i.item_name} — ${i.brand_name}`).join(', ')}
+                                            title={(t.items ?? [])
+                                                .map((i) => (i.brand_name ? `${lineText(i)} — ${i.brand_name}` : lineText(i)))
+                                                .join(', ')}
                                         >
-                                            {(t.items ?? []).map((i) => i.item_name).join(', ') || 'No items'}
+                                            {(t.items ?? []).map(lineText).join(', ') || 'No items'}
                                         </p>
                                     </TableCell>
                                     <TableCell>

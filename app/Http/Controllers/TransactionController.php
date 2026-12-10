@@ -89,7 +89,7 @@ class TransactionController extends Controller
             'contactPerson',
             'pipeline',
             'stage',
-            'items',
+            'items.variant',
             'biller:id,name',
 
             'stageHistory' => fn ($q) => $q
@@ -125,8 +125,9 @@ class TransactionController extends Controller
                         ->orWhere('snap_client_name', 'like', $like)
                         ->orWhere('snap_contact_person', 'like', $like)
                         ->orWhereHas('stage', fn ($s) => $s->where('stage_name', 'like', $like))
-                        ->orWhereHas('items', fn ($i) => $i->where('item_name', 'like', $like)
-                            ->orWhere('brand_name', 'like', $like));
+                       ->orWhereHas('items', fn ($i) => $i->where('item_name', 'like', $like)
+                            ->orWhere('brand_name', 'like', $like)
+                            ->orWhere('variant_name', 'like', $like));
                 });
             })
             ->latest()
@@ -395,7 +396,7 @@ class TransactionController extends Controller
                 'variant_id'   => $vid,
                 'item_name'    => $f?->item_name ?? ($p['item_name'] ?? ($q['item_name'] ?? '—')),
                 'brand_name'   => $f?->brand_name ?? ($p['brand_name'] ?? ($q['brand_name'] ?? '')),
-                'variant_name' => $variantLabel($vid, $q['variant_name'] ?? $p['variant_name'] ?? null),
+                'variant_name' => $variantLabel($vid, $f?->variant_name ?? $q['variant_name'] ?? $p['variant_name'] ?? null),
                 'quoted_qty'   => $q['quantity'] ?? null,
                 'po_qty'       => $p['quantity'] ?? null,
                 'final_qty'    => $final,
@@ -614,9 +615,11 @@ class TransactionController extends Controller
 
         return collect($items)->map(function ($row) use ($variants) {
             $variant = $variants[$row['item_variant_id']];
+            $label   = $variant->label;
 
             return [
                 'item_variant_id' => $variant->id,
+                'variant_name'    => $label !== '—' ? $label : null,
                 'item_name'       => $variant->brand->item->item_name,
                 'brand_name'      => $variant->brand->brand_name,
                 'quantity'        => $row['quantity'],

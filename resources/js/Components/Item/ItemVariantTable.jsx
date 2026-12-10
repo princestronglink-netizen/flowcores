@@ -15,12 +15,12 @@ export default function ItemVariantTable({ item, variants, total, canEdit }) {
     return (
         <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
             <p className="px-4 py-2 text-xs text-slate-500">
-                {variants.length} {variants.length === 1 ? 'size' : 'sizes'} · {total} in stock
+                {variants.length} {variants.length === 1 ? 'variant' : 'variants'} · {total} in stock
             </p>
 
             {item.brands.length === 0 ? (
                 <p className="border-t border-slate-100 px-4 py-4 text-xs text-slate-500">
-                    No brands or sizes yet.{canEdit ? ' Use Edit to add them.' : ''}
+                    No brands or variants yet.{canEdit ? ' Use Edit to add them.' : ''}
                 </p>
             ) : (
                 <>
@@ -70,7 +70,7 @@ export default function ItemVariantTable({ item, variants, total, canEdit }) {
                         <Table>
                             <TableHeader>
                                 <TableRow>
-                                    <TableHead>Size</TableHead>
+                                    <TableHead>Variant</TableHead>
                                     <TableHead>Stock</TableHead>
                                     <TableHead title={REORDER_HINT}>Reorder point</TableHead>
                                     <TableHead className="text-right">Actions</TableHead>

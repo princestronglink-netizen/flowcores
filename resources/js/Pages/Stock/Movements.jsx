@@ -25,7 +25,7 @@ const when = (v) => new Date(v).toLocaleString(undefined, { dateStyle: 'medium',
 const variantLabel = (m) => {
     const v = m.variant;
     if (!v) return '—';
-    const spec = [v.unit_of_measure, v.size].filter(Boolean).join(' · ');
+    const spec = [v.variation, v.unit_of_measure, v.size].filter(Boolean).join(' · ');
     return `${v.brand?.item?.item_name ?? 'Item'} — ${v.brand?.brand_name ?? ''}${spec ? ` (${spec})` : ''}`;
 };
 

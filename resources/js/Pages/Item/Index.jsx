@@ -26,8 +26,9 @@ export default function Index({ items: paginator, categories = [], counts, filte
     const canEdit = Boolean(can.edit_item);
     const canDelete = Boolean(can.delete_item);
 
-    // Search, stock tab, category and page size all run on the server.
+    // Search, stock tab, category, sort and page size all run on the server.
     const [filters, setFilter] = useServerFilters(route('items.index'), initialFilters);
+    const sort = filters.sort || 'item';
 
     const [openIds, setOpenIds] = useState(() => new Set());
     const [deletingItem, setDeletingItem] = useState(null);
@@ -139,6 +140,20 @@ export default function Index({ items: paginator, categories = [], counts, filte
                                 ))}
                             </FilterSelect>
 
+                            {/* Smaller screens hide some column headers, so offer a sort dropdown */}
+                            <div className="w-full sm:w-auto lg:hidden">
+                                <FilterSelect label="Sort items" value={sort} onChange={(v) => setFilter('sort', v)}>
+                                    <option value="item">Name A–Z</option>
+                                    <option value="-item">Name Z–A</option>
+                                    <option value="category">Category A–Z</option>
+                                    <option value="-category">Category Z–A</option>
+                                    <option value="-total">Most stock</option>
+                                    <option value="total">Least stock</option>
+                                    <option value="-variants">Most variants</option>
+                                    <option value="variants">Fewest variants</option>
+                                </FilterSelect>
+                            </div>
+
                             <div className="flex w-full items-center justify-between gap-2 sm:ml-auto sm:w-auto sm:justify-end">
                                 {hasFilters && (
                                     <Button variant="ghost" onClick={clearFilters} className="min-h-11 sm:min-h-0">
@@ -167,6 +182,8 @@ export default function Index({ items: paginator, categories = [], counts, filte
                         onDelete={setDeletingItem}
                         emptyTitle={emptyTitle}
                         emptyHint={emptyHint}
+                        sort={sort}
+                        onSort={(v) => setFilter('sort', v)}
                     />
 
                     <Pagination paginator={paginator} onPerPageChange={(n) => setFilter('per_page', n)} />

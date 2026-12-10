@@ -16,11 +16,11 @@ import {
     inputCls,
 } from '@/Components/ui/kit';
 
-const emptyVariant = () => ({ id: null, unit_of_measure: 'pcs', size: '', stock: 0 });
+const emptyVariant = () => ({ id: null, variation: '', unit_of_measure: 'pcs', size: '', stock: 0 });
 const emptyBrand = () => ({ id: null, brand_name: '', variants: [emptyVariant()] });
 
-// Phones: 2 columns (Unit | Size, then Stock | Remove). sm and up: one row.
-const variantGrid = 'grid-cols-2 sm:grid-cols-[repeat(3,minmax(0,1fr))_32px]';
+// Phones: Variation full width, then 2 columns (Unit | Size, Stock | Remove). sm and up: one row.
+const variantGrid = 'grid-cols-2 sm:grid-cols-[repeat(4,minmax(0,1fr))_32px]';
 const mobileLabel = 'mb-1 block text-xs font-medium text-slate-500 sm:hidden';
 
 // 16px text on phones stops iOS from zooming into a field when it is focused.
@@ -48,6 +48,7 @@ export default function ItemForm({ item = null, categories = [] }) {
                                 b.variants?.length > 0
                                     ? b.variants.map((v) => ({
                                           id: v.id,
+                                          variation: v.variation ?? '',
                                           unit_of_measure: v.unit_of_measure ?? 'pcs',
                                           size: v.size ?? '',
                                           stock: v.stock ?? 0,
@@ -261,6 +262,7 @@ export default function ItemForm({ item = null, categories = [] }) {
 
                                 {/* Column headers: only when the row is a single line (sm+) */}
                                 <div className={cx('hidden gap-3 border-b border-slate-100 bg-slate-50 px-5 py-2 text-xs font-medium text-slate-500 sm:grid', variantGrid)}>
+                                    <span>Variation</span>
                                     <span>Unit</span>
                                     <span>Size</span>
                                     <span>Stock</span>
@@ -275,6 +277,24 @@ export default function ItemForm({ item = null, categories = [] }) {
                                                 key={variant.id ?? `variant-${b}-${v}`}
                                                 className={cx('grid gap-x-3 gap-y-3 px-4 py-3 sm:items-start sm:px-5', variantGrid)}
                                             >
+                                                <div className="col-span-2 min-w-0 sm:col-span-1">
+                                                    <span className={mobileLabel}>Variation</span>
+                                                    {/* Colour, scent, flavour... leave blank when the product has no variations */}
+                                                    <input
+                                                        aria-label="Variation"
+                                                        type="text"
+                                                        maxLength={100}
+                                                        autoComplete="off"
+                                                        placeholder="e.g. Blue, Lavender"
+                                                        value={variant.variation}
+                                                        onChange={(e) => updateVariant(b, v, 'variation', e.target.value)}
+                                                        className={input(errors[key('variation')]) + mobileText + tall}
+                                                    />
+                                                    {errors[key('variation')] && (
+                                                        <p className="mt-1 text-xs text-red-600">{errors[key('variation')]}</p>
+                                                    )}
+                                                </div>
+
                                                 <div className="min-w-0">
                                                     <span className={mobileLabel}>Unit</span>
                                                     {/* User-defined unit: plain text input, type anything */}

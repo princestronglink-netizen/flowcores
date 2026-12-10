@@ -1,8 +1,9 @@
 export const TONE = { out: 'red', low: 'amber', ok: 'emerald' };
 export const STATUS_LABEL = { out: 'Out of stock', low: 'Low stock', ok: 'In stock' };
 
-/** "Pcs · S" style label for a variant. */
-export const specOf = (v) => [v.unit_of_measure, v.size].filter(Boolean).join(' · ') || '—';
+/** "Crisp Berry · can · 340g" style label for a variant (variation first, blank parts skipped). */
+export const specOf = (v) =>
+    [v.variation, v.unit_of_measure, v.size].filter((p) => p && String(p).trim() !== '').join(' · ') || '—';
 
 export const stockOf = (v) => Number(v.stock);
 

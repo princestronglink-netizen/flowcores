@@ -23,7 +23,7 @@ class ItemVariant extends Model
     /** Extra days of cover as a buffer against demand spikes or late deliveries. */
     public const SAFETY_STOCK_DAYS = 3;
 
-    protected $fillable = ['item_brand_id', 'unit_of_measure', 'size', 'stock', 'buying_price'];
+    protected $fillable = ['item_brand_id', 'variation', 'unit_of_measure', 'size', 'stock', 'buying_price'];
 
     protected $casts = ['buying_price' => 'decimal:2'];
 
@@ -41,16 +41,18 @@ class ItemVariant extends Model
     }
 
     /**
-     * Human-readable variant name, e.g. "500 ml" or "Large pcs".
-     * Variants have no name column: they are identified by size + unit of measure.
-     * Change the glue here if you want a different look (e.g. "Large (pcs)").
+     * Human-readable variant name, e.g. "Crisp Berry · 340 can" or "500 ml" (no variation).
+     * Variants have no name column: they are identified by variation + size + unit of measure.
+     * Change the glue here if you want a different look.
      */
     public function getLabelAttribute(): string
     {
-        $label = trim(implode(' ', array_filter([
+        $spec = trim(implode(' ', array_filter([
             trim((string) $this->size),
             trim((string) $this->unit_of_measure),
         ])));
+
+        $label = trim(implode(' · ', array_filter([trim((string) $this->variation), $spec])));
 
         return $label !== '' ? $label : '—';
     }

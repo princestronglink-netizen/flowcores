@@ -115,7 +115,7 @@ class StockInController extends Controller
         return back()->with('stock', "Receipt #{$receipt->id} saved: {$units} unit(s) added across {$lines->count()} item(s).");
     }
 
-    /** Flat list for the picker: "Paint — Boysen (pcs · 4 L)". */
+    /** Flat list for the picker: "Disinfectant Spray — Lysol (Crisp Berry · can · 340g)". */
     private function variantOptions()
     {
         return ItemVariant::with('brand.item')
@@ -123,7 +123,7 @@ class StockInController extends Controller
             ->map(fn (ItemVariant $v) => [
                 'id'           => $v->id,
                 'label'        => $v->brand->item->item_name . ' — ' . $v->brand->brand_name
-                                . ' (' . collect([$v->unit_of_measure, $v->size])->filter()->implode(' · ') . ')',
+                                . ' (' . collect([$v->variation, $v->unit_of_measure, $v->size])->filter()->implode(' · ') . ')',
                 'stock'        => (int) $v->stock,
                 'status'       => $v->stock_status ?? ($v->stock > 0 ? 'ok' : 'out'),
                 'buying_price' => $v->buying_price !== null ? (float) $v->buying_price : null,

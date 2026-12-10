@@ -15,6 +15,7 @@ class TransactionItem extends Model
         'item_variant_id',
         'item_name',
         'brand_name',
+        'variant_name',
         'quantity',
         'unit_price',
     ];

@@ -46,7 +46,7 @@ class TransactionQuotationController extends Controller
         $search  = trim($request->string('search')->toString());
         $perPage = $this->perPage($request);
 
-        $quotations = Transaction::with(['client', 'contactPerson', 'items', 'stage'])
+        $quotations = Transaction::with(['client', 'contactPerson', 'items.variant', 'stage'])
             // po_confirmed = true when the transaction has a confirmed client PO (quotation is locked).
             ->withExists([
                 'clientPurchaseOrders as po_confirmed' => fn ($q) => $q->where('status', 'confirmed'),
@@ -94,6 +94,9 @@ class TransactionQuotationController extends Controller
 
         $doc = $transaction->quotationDocument();
 
+        // Add the variant text and the unit of measure to every line.
+        $doc = $this->withVariantDetails($doc);
+
         // Remarks come from the document when it has them, otherwise from the transaction itself.
         $remarks = collect([data_get($doc, 'remarks'), data_get($doc, 'note'), $transaction->remarks])
             ->first(fn ($v) => filled($v));
@@ -140,7 +143,7 @@ class TransactionQuotationController extends Controller
         // Versions saved before "prepared by" existed fall back to the current values.
         // Old snapshots stored remarks under "note".
         $quotation = $this->withPricing(
-            $transaction->versionDocument($version),
+            $this->withVariantDetails($transaction->versionDocument($version)),
             (float) ($s['markup_percent'] ?? 0),
             (float) ($s['vat_percent'] ?? 0),
             [
@@ -194,6 +197,7 @@ class TransactionQuotationController extends Controller
             'item_variant_id' => $i['item_variant_id'],
             'item_name'       => $i['item_name'],
             'brand_name'      => $i['brand_name'],
+            'variant_name'    => $i['variant_name'] ?? null,
             'quantity'        => $i['quantity'],
             'unit_price'      => $i['unit_price'],
         ])->all();
@@ -234,6 +238,56 @@ class TransactionQuotationController extends Controller
             'transaction' => $transaction->id,
             'from'        => request()->query('from'),
         ]));
+    }
+
+    /**
+     * Give every print line its unit of measure ("uom") and its variation + size ("variant_text"),
+     * looked up from item_variant_id. This also fixes old versions and lines saved without them.
+     * Works for array documents (old versions) and model documents (current version).
+     */
+    private function withVariantDetails(mixed $doc): mixed
+    {
+        $items = is_array($doc) ? ($doc['items'] ?? []) : ($doc->items ?? []);
+
+        $ids = collect($items)->map(fn ($i) => data_get($i, 'item_variant_id'))->filter()->unique();
+
+        if ($ids->isEmpty()) {
+            return $doc;
+        }
+
+        $variants = ItemVariant::whereIn('id', $ids)->get()->keyBy('id');
+
+        $extra = function ($i) use ($variants) {
+            $v = $variants->get(data_get($i, 'item_variant_id'));
+
+            $text = $v
+                ? trim(implode(' · ', array_filter([trim((string) $v->variation), trim((string) $v->size)])))
+                : '';
+
+            return [
+                'uom'          => data_get($i, 'uom') ?: ($v?->unit_of_measure ?: null),
+                'variant_text' => $text !== '' ? $text : null,
+            ];
+        };
+
+        if (is_array($doc)) {
+            $doc['items'] = collect($items)
+                ->map(fn ($i) => array_merge((array) $i, $extra($i)))
+                ->values()
+                ->all();
+
+            return $doc;
+        }
+
+        collect($items)->each(function ($item) use ($extra) {
+            if (is_object($item) && method_exists($item, 'setAttribute')) {
+                foreach ($extra($item) as $key => $value) {
+                    $item->setAttribute($key, $value);
+                }
+            }
+        });
+
+        return $doc;
     }
 
     /** Add markup/VAT (and any extra print fields) to the print data, whether the document is an array or a model. */

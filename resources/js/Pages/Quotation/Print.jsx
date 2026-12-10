@@ -162,6 +162,12 @@ const css = `
 }
 `;
 
+/** Variation + size of a line, e.g. "Crisp Berry · 340". Falls back to the saved variant name. */
+const variantOf = (i) => i.variant_text ?? i.variant_name ?? i.variant?.label ?? '';
+
+/** Unit of measure of a line (gal, pcs, ...). `||` so an empty string also falls through. */
+const uomOf = (i) => i.uom || i.unit || i.unit_of_measure || i.variant?.unit_of_measure || '';
+
 export default function Print({ quotation: q, canViewAmounts = false }) {
     const items = q.items ?? [];
     const date = q.quotation_date ?? q.created_at;
@@ -196,7 +202,6 @@ export default function Print({ quotation: q, canViewAmounts = false }) {
 
     const contact = q.contact_person?.contact_person;
     const site = q.site ?? q.client?.site;
-    const uom = (i) => i.uom ?? i.unit ?? i.variant?.unit_of_measure ?? '';
 
     return (
         <div className="bg-slate-100 p-2 pb-24 print:bg-white print:p-0 sm:bg-white sm:p-4 sm:pb-4">
@@ -286,19 +291,24 @@ export default function Print({ quotation: q, canViewAmounts = false }) {
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {items.map((i, idx) => (
-                                        <tr key={i.id ?? idx}>
-                                            <td className="c">{idx + 1}</td>
-                                            <td>
-                                                {i.item_name}
-                                                {i.brand_name ? ` | ${i.brand_name}` : ''}
-                                            </td>
-                                            <td className="c">{i.quantity}</td>
-                                            <td className="c">{uom(i)}</td>
-                                            <td className="r">{money(i.unit_price)}</td>
-                                            <td className="r">{money(lineAmount(i))}</td>
-                                        </tr>
-                                    ))}
+                                    {items.map((i, idx) => {
+                                        const variant = variantOf(i);
+
+                                        return (
+                                            <tr key={i.id ?? idx}>
+                                                <td className="c">{idx + 1}</td>
+                                                <td>
+                                                    {i.item_name}
+                                                    {variant && variant !== '—' ? ` - ${variant}` : ''}
+                                                    {i.brand_name ? ` | ${i.brand_name}` : ''}
+                                                </td>
+                                                <td className="c">{i.quantity}</td>
+                                                <td className="c">{uomOf(i)}</td>
+                                                <td className="r">{money(i.unit_price)}</td>
+                                                <td className="r">{money(lineAmount(i))}</td>
+                                            </tr>
+                                        );
+                                    })}
                                     <tr>
                                         <td />
                                         <td className="nf">NOTHING FOLLOWS</td>

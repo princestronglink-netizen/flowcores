@@ -3,11 +3,31 @@ import ActionMenu from '@/Components/ActionMenu';
 import { EmptyState, Pill } from '@/Components/Index';
 import ItemVariantTable from '@/Components/Item/ItemVariantTable';
 import { STATUS_LABEL, TONE, specOf, statusOf, stockOf } from '@/Components/Item/itemStock';
-import { ChevronDown, ChevronRight, Pencil, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Pencil, Trash2 } from 'lucide-react';
 import { Fragment } from 'react';
 import { cx } from '@/Components/ui/kit';
 
 const initials = (name) => (name || '?').trim().slice(0, 2).toUpperCase();
+
+/** A clickable column header: first click sorts ascending, the next flips it. */
+function SortHead({ column, label, sort, onSort, className, right }) {
+    const asc = sort === column;
+    const desc = sort === `-${column}`;
+    const Icon = asc ? ArrowUp : desc ? ArrowDown : ArrowUpDown;
+
+    return (
+        <TableHead className={className} aria-sort={asc ? 'ascending' : desc ? 'descending' : 'none'}>
+            <button
+                type="button"
+                onClick={() => onSort(asc ? `-${column}` : column)}
+                className={cx('inline-flex w-full items-center gap-1 uppercase hover:text-slate-900', right && 'justify-end')}
+            >
+                {label}
+                <Icon className={cx('size-3.5', !asc && !desc && 'opacity-40')} />
+            </button>
+        </TableHead>
+    );
+}
 
 /** Everything one row needs, computed once so cards and table agree. */
 function describe({ item, total, needs }) {
@@ -24,7 +44,7 @@ function describe({ item, total, needs }) {
     return { chips, totalStatus };
 }
 
-export default function ItemTable({ rows, canEdit, canDelete, openIds, onToggle, onDelete, emptyTitle, emptyHint }) {
+export default function ItemTable({ rows, canEdit, canDelete, openIds, onToggle, onDelete, emptyTitle, emptyHint, sort, onSort }) {
     const showActions = canEdit || canDelete;
     const colSpan = 5 + (showActions ? 1 : 0);
 
@@ -140,10 +160,10 @@ export default function ItemTable({ rows, canEdit, canDelete, openIds, onToggle,
                     <TableHeader>
                         <TableRow>
                             <TableHead className="w-10" />
-                            <TableHead>Item</TableHead>
-                            <TableHead className="hidden lg:table-cell">Category</TableHead>
-                            <TableHead className="hidden lg:table-cell">Sizes &amp; stock</TableHead>
-                            <TableHead className="text-right">Total</TableHead>
+                            <SortHead column="item" label="Item" sort={sort} onSort={onSort} />
+                            <SortHead column="category" label="Category" sort={sort} onSort={onSort} className="hidden lg:table-cell" />
+                            <SortHead column="variants" label="Sizes & stock" sort={sort} onSort={onSort} className="hidden lg:table-cell" />
+                            <SortHead column="total" label="Total" sort={sort} onSort={onSort} className="text-right" right />
                             {showActions && <TableHead className="text-right">Actions</TableHead>}
                         </TableRow>
                     </TableHeader>

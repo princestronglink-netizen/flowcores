@@ -137,7 +137,7 @@ class StockAdjustController extends Controller
             ->map(fn (ItemVariant $v) => [
                 'id'     => $v->id,
                 'label'  => $v->brand->item->item_name . ' — ' . $v->brand->brand_name
-                          . ' (' . collect([$v->unit_of_measure, $v->size])->filter()->implode(' · ') . ')',
+                          . ' (' . collect([$v->variation, $v->unit_of_measure, $v->size])->filter()->implode(' · ') . ')',
                 'stock'  => (int) $v->stock,
                 'status' => $v->stock_status,
             ])

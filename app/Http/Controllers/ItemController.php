@@ -10,6 +10,7 @@ use App\Models\StockMovement;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 /**
@@ -52,7 +53,8 @@ class ItemController extends Controller
                 $q->where(function ($q) use ($like) {
                     $q->where('item_name', 'like', $like)
                         ->orWhereHas('category', fn ($c) => $c->where('category_name', 'like', $like))
-                        ->orWhereHas('brands', fn ($b) => $b->where('brand_name', 'like', $like));
+                        ->orWhereHas('brands', fn ($b) => $b->where('brand_name', 'like', $like))
+                        ->orWhereHas('brands.variants', fn ($v) => $v->where('variation', 'like', $like));
                 });
             })
             ->latest()
@@ -107,10 +109,42 @@ class ItemController extends Controller
             'brands.*.brand_name'                 => 'required|string|max:255',
             'brands.*.variants'                   => 'required|array|min:1',
             'brands.*.variants.*.id'              => 'nullable|integer',
+            'brands.*.variants.*.variation'       => 'nullable|string|max:100',
             'brands.*.variants.*.unit_of_measure' => 'required|string|max:50',
             'brands.*.variants.*.size'            => 'nullable|string|max:100',
             'brands.*.variants.*.stock'           => 'required|integer|min:0',
         ];
+    }
+
+    /**
+     * Two rows of the same brand with the same variation + size + unit would be the same SKU
+     * (and would hit the unique index). Tell the user which row instead.
+     */
+    private function assertNoDuplicateVariants(array $brands): void
+    {
+        $errors = [];
+
+        foreach ($brands as $b => $brand) {
+            $seen = [];
+
+            foreach ($brand['variants'] as $v => $variant) {
+                $key = mb_strtolower(implode('|', [
+                    trim($variant['variation'] ?? ''),
+                    trim($variant['size'] ?? ''),
+                    trim($variant['unit_of_measure'] ?? ''),
+                ]));
+
+                if (isset($seen[$key])) {
+                    $errors["brands.{$b}.variants.{$v}.variation"] = 'This variation, size and unit is already listed for this brand.';
+                }
+
+                $seen[$key] = true;
+            }
+        }
+
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
+        }
     }
 
     /** Compact picture of an item for the activity log (no stock numbers: those live in the ledger). */
@@ -134,6 +168,7 @@ class ItemController extends Controller
         Gate::authorize('create', Item::class);
 
         $validated = $request->validate($this->rules());
+        $this->assertNoDuplicateVariants($validated['brands']);
 
         $item = DB::transaction(function () use ($validated) {
             $item = Item::create([
@@ -163,6 +198,7 @@ class ItemController extends Controller
         Gate::authorize('update', $item);
 
         $validated = $request->validate($this->rules());
+        $this->assertNoDuplicateVariants($validated['brands']);
 
         $before = $this->snapshot($item);
 
@@ -242,6 +278,7 @@ class ItemController extends Controller
 
             foreach ($brandData['variants'] as $variantData) {
                 $attributes = [
+                    'variation'       => trim($variantData['variation'] ?? ''), // NOT NULL, '' = no variation
                     'unit_of_measure' => trim($variantData['unit_of_measure']),
                     'size'            => $variantData['size'] ?? null,
                 ];
